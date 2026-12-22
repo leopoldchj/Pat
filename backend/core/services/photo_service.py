@@ -1,7 +1,10 @@
 from core.models import Album, Photo
 from core.serializers import OptionalTargetAlbumSerializer, PhotoSerializer
 from core.dependencies import photo_repository
-from core.services.stored_files import stored_file_rollback
+from core.services.stored_files import (
+    delete_stored_file_quietly,
+    stored_file_rollback,
+)
 from core.websocket.utils import send_ws_message_to_user
 from core.websocket.messages import WebSocketMessageType
 from django.contrib.auth.models import User
@@ -78,11 +81,13 @@ class PhotoService:
 
     @classmethod
     def delete_photo(cls, photo_id: int, album_id: int) -> None:
-        """Delete a photo and broadcast the deletion event."""
+        """Delete a photo and its stored file, and broadcast the deletion event."""
         photo = cls._get_photo_in_album(photo_id, album_id)
 
         deleted_id = photo.id
         photo.delete()
+        # After the row: a photo must never reference a missing file
+        delete_stored_file_quietly(photo_repository, photo.image_url)
 
         safe_album_id = cls._sanitize_for_log(album_id)
         safe_deleted_id = cls._sanitize_for_log(deleted_id)

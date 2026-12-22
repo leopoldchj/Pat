@@ -208,6 +208,10 @@ class TestPhotoServiceDeletePhoto(unittest.TestCase):
         self.mock_photo = MagicMock()
         self.mock_photo.id = TEST_PHOTO_ID
 
+        repository_patcher = patch("core.services.photo_service.photo_repository")
+        repository_patcher.start()
+        self.addCleanup(repository_patcher.stop)
+
     @patch("core.services.photo_service.send_ws_message_to_user")
     @patch("core.services.photo_service.User")
     @patch("core.services.photo_service.Photo")

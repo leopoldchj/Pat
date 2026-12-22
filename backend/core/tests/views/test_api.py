@@ -262,6 +262,30 @@ class TestPhotoApi(ApiTestCase):
 
         self.assertEqual(self.repository.files, {OLD_COVER_URL})
 
+    def test_givenPhoto_whenDelete_thenOnlyItsFileIsDeleted(self):
+        self.repository.files.add(self.photo.image_url)
+
+        response = self.client.delete(self.photo_path)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self.repository.files, {OLD_COVER_URL})
+
+    def test_givenDatabaseFailure_whenDelete_thenFileIsKept(self):
+        self.repository.files.add(self.photo.image_url)
+
+        with patch.object(Photo, "delete", side_effect=RuntimeError):
+            self.client.delete(self.photo_path)
+
+        self.assertIn(self.photo.image_url, self.repository.files)
+
+    def test_givenStorageFailure_whenDelete_thenPhotoIsStillDeleted(self):
+        self.repository.is_delete_failing = True
+
+        response = self.client.delete(self.photo_path)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Photo.objects.filter(pk=self.photo.id).exists())
+
     def test_givenMissingAlbum_whenList_thenReturns404(self):
         response = self.client.get("/api/photos/9999/")
 
