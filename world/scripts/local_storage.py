@@ -5,7 +5,7 @@ Files are kept in world/.demo-photos, which Git ignores. Local use only: there i
 
 import json
 from email.utils import formatdate
-from hashlib import md5
+from hashlib import md5, sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -17,10 +17,9 @@ class StorageHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def _file(self, path):
-        file = (ROOT / unquote(urlsplit(path).path).lstrip("/")).resolve()
-        if not file.is_relative_to(ROOT):
-            raise PermissionError(path)
-        return file
+        # Named after a digest, so that no request can point outside the folder
+        key = unquote(urlsplit(path).path).strip("/")
+        return ROOT / sha256(key.encode()).hexdigest()
 
     def _reply(self, status, body=b"", content_type="application/xml"):
         self.send_response(status)
@@ -42,10 +41,11 @@ class StorageHandler(BaseHTTPRequestHandler):
         if source:
             source_file = self._file(source)
             if not source_file.is_file():
-                return self._missing()
+                self._missing()
+                return
             body = source_file.read_bytes()
             content_type = json.loads(self._type_file(source_file).read_text())
-        file.parent.mkdir(parents=True, exist_ok=True)
+        ROOT.mkdir(parents=True, exist_ok=True)
         file.write_bytes(body)
         self._type_file(file).write_text(json.dumps(content_type))
         self._reply(200, b"<CopyObjectResult><ETag>copied</ETag></CopyObjectResult>" if source else b"")
@@ -53,7 +53,8 @@ class StorageHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         file = self._file(self.path)
         if not file.is_file():
-            return self._missing()
+            self._missing()
+            return
         self._reply(200, file.read_bytes(), json.loads(self._type_file(file).read_text()))
 
     def do_DELETE(self):
