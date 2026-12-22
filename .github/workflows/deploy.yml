@@ -4,14 +4,76 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-      inputs:
-        reason:
-          description: 'Reason for manual trigger'
-          required: true
-          default: 'Minor production release'
+    inputs:
+      reason:
+        description: 'Reason for manual trigger'
+        required: true
+        default: 'Minor production release'
+      image_tag:
+        description: 'Rollback: existing image tag to redeploy without building (release tag or full commit SHA)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  IMAGE_TAG: ${{ inputs.image_tag || (github.event_name == 'release' && github.ref_name) || github.sha }}
+
 jobs:
+  # Images are built on GitHub's machines: the VPS only downloads and runs them
+  build:
+    if: ${{ !inputs.image_tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - name: backend
+            context: .
+            dockerfile: backend/Dockerfile
+          - name: frontend
+            context: ./frontend
+            dockerfile: frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Registry cache: a GitHub Actions cache written by one release tag cannot
+      # be read by the next one, and expires after 7 days without access.
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/leopoldchj/pat-${{ matrix.name }}:${{ env.IMAGE_TAG }}
+          labels: org.opencontainers.image.source=https://github.com/leopoldchj/Pat
+          build-args: |
+            REACT_APP_RELEASE_TAG=${{ github.ref_name }}
+          cache-from: type=registry,ref=ghcr.io/leopoldchj/pat-${{ matrix.name }}:buildcache
+          cache-to: type=registry,ref=ghcr.io/leopoldchj/pat-${{ matrix.name }}:buildcache,mode=max
+
   deploy:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: self-hosted
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
     env:
       DEBUG: ${{ secrets.DEBUG }}
       SECRET_KEY: ${{ secrets.SECRET_KEY }}
@@ -30,31 +92,37 @@ jobs:
       AWS_ACCESS_SECRET: ${{ secrets.AWS_ACCESS_SECRET }}
       AWS_REGION: ${{ secrets.AWS_REGION }}
       AWS_BUCKET_NAME: ${{ secrets.AWS_BUCKET_NAME }}
-
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - run: |
-          docker-compose down --volumes --remove-orphans || true
-          docker system prune -f || true
+      # Fails before touching any container if the plugin is missing
+      - name: Check Docker Compose v2
+        run: docker compose version
 
-      - run: |
-          RELEASE_TAG=${{ github.ref_name }} \
-          DEBUG=${DEBUG} \
-          SECRET_KEY=${SECRET_KEY} \
-          ALLOWED_HOSTS=${ALLOWED_HOSTS} \
-          ALLOWED_CORS=${ALLOWED_CORS} \
-          DATABASE_NAME=${DATABASE_NAME} \
-          DATABASE_PASSWORD=${DATABASE_PASSWORD} \
-          DATABASE_USERNAME=${DATABASE_USERNAME} \
-          DATABASE_HOST=${DATABASE_HOST} \
-          DATABASE_PORT=${DATABASE_PORT} \
-          MAIL_HOST=${MAIL_HOST} \
-          MAIL_PORT=${MAIL_PORT} \
-          MAIL_USERNAME=${MAIL_USERNAME} \
-          MAIL_PASSWORD=${MAIL_PASSWORD} \
-          AWS_ACCESS_KEY=${AWS_ACCESS_KEY} \
-          AWS_ACCESS_SECRET=${AWS_ACCESS_SECRET} \
-          AWS_REGION=${AWS_REGION} \
-          AWS_BUCKET_NAME=${AWS_BUCKET_NAME} \
-          docker-compose up --build -d
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull images while the current version keeps serving
+        run: docker compose pull --quiet
+
+      - name: Start the new version
+        run: docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180
+
+      # nginx resolves its upstreams only at startup, and keeps reading the old
+      # nginx.conf after git replaces the mounted file.
+      - name: Recreate nginx
+        run: docker compose up -d --no-build --no-deps --force-recreate --wait --wait-timeout 60 nginx
+
+      - name: Show service status
+        if: ${{ always() }}
+        run: docker compose ps
+
+      # Limited to this project: other applications may run on the same server
+      - name: Remove old images of this project
+        run: >-
+          docker image prune --all --force
+          --filter "label=org.opencontainers.image.source=https://github.com/leopoldchj/Pat"
+          --filter "until=336h"

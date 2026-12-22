@@ -5,6 +5,7 @@ import boto3
 from botocore.exceptions import NoCredentialsError, ClientError, BotoCoreError
 import os
 import mimetypes
+import re
 from uuid import uuid4
 from dotenv import load_dotenv, find_dotenv
 
@@ -18,10 +19,21 @@ AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
 DEBUG = os.getenv("DEBUG", "False") == "True"
 
 
+SAFE_EXTENSION = re.compile(r"\.[a-z0-9]{1,10}")
+
+
 class AwsPhotoSaver(PhotoSaverRepository):
 
     def _generate_unique_name(self, file_name: str):
-        return f"{uuid4()}_{file_name}"
+        """Build a storage name that keeps only the extension of the client's name.
+
+        The rest may contain characters that are invalid in a URL, or be too
+        long for the URL column.
+        """
+        extension = os.path.splitext(file_name)[1].lower()
+        if not SAFE_EXTENSION.fullmatch(extension):
+            extension = ""
+        return f"{uuid4()}{extension}"
 
     def _get_s3_client(self):
         s3 = boto3.client(
@@ -126,9 +138,7 @@ class AwsPhotoSaver(PhotoSaverRepository):
 
     def copy_file(self, source_url: str, target_album_id) -> str:
         source_key = self._extract_key_from_url(source_url)
-        # Extract original filename (after the uuid_ prefix in the last segment)
-        original_filename = source_key.split("/")[-1]
-        new_filename = self._generate_unique_name(original_filename)
+        new_filename = self._generate_unique_name(source_key)
 
         new_key = f"{target_album_id}/{new_filename}"
         if DEBUG:

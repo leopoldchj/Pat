@@ -7,6 +7,7 @@ from django.contrib.auth.models import User
 TEST_MESSAGE_ID = 10
 TEST_CONTENT = "Hello World"
 TEST_USERNAME = "JeanDupont"
+TEST_FULL_NAME = "Jean Dupont"
 TEST_EMAIL = "jean@example.com"
 TEST_VALID_DATA = {"message": TEST_CONTENT}
 
@@ -18,7 +19,7 @@ class TestMessageSerializer(unittest.TestCase):
         self.mock_user = MagicMock(spec=User)
         self.mock_user.username = TEST_USERNAME
         self.mock_user.email = TEST_EMAIL
-        self.mock_user.get_full_name = TEST_USERNAME
+        self.mock_user.get_full_name.return_value = TEST_FULL_NAME
 
         self.mock_request.user = self.mock_user
         self.context = {"request": self.mock_request}
@@ -37,7 +38,15 @@ class TestMessageSerializer(unittest.TestCase):
 
         self.assertEqual(data["message"], TEST_CONTENT)
         self.assertEqual(data["email"], TEST_EMAIL)
-        self.assertEqual(data["name"], TEST_USERNAME)
+        self.assertEqual(data["name"], TEST_FULL_NAME)
+
+    def test_givenUserWithoutFullName_whenGetName_thenShouldReturnUsername(self):
+        self.mock_user.get_full_name.return_value = ""
+        mock_message = MagicMock(spec=Message, user=self.mock_user)
+
+        result = self.serializer.get_name(mock_message)
+
+        self.assertEqual(result, TEST_USERNAME)
 
     @patch("rest_framework.serializers.ModelSerializer.create")
     def test_givenAuthenticatedUser_whenCreate_thenShouldAddUserToValidatedData(

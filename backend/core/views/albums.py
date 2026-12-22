@@ -20,13 +20,12 @@ class AlbumView(APIView):
         serialized_data = AlbumService.createAlbum(request.data, request.FILES)
         return Response(serialized_data, status=status.HTTP_201_CREATED)
 
+
+class AlbumDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def put(self, request, album_id):
         serialized_data = AlbumService.modifyAlbum(
             album_id, request.data, request.FILES
         )
         return Response(serialized_data)
-
-    def delete(self, request):
-        # TODO: Implement delete album functionality
-        # maybe delete all photos in the album too ?
-        pass

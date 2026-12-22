@@ -11,4 +11,5 @@ def sign(file_url: str) -> str:
 
 
 def verify(file_url: str, signature: str) -> bool:
-    return hmac.compare_digest(sign(file_url), signature)
+    # compare_digest only accepts non-ASCII input as bytes
+    return hmac.compare_digest(sign(file_url).encode(), signature.encode())

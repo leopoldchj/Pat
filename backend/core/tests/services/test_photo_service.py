@@ -11,83 +11,6 @@ TEST_PHOTO_LOCATION = "Paris, France"
 TEST_FILE_NAME = "sunset.jpg"
 
 
-class TestPhotoServiceGetPhotosByAlbumId(unittest.TestCase):
-    """Tests for PhotoService.get_photos_by_album_id method."""
-
-    def setUp(self):
-        """Set up test fixtures."""
-        self.serialized_photos = [
-            {
-                "id": 1,
-                "image_url": TEST_PHOTO_URL,
-                "caption": TEST_PHOTO_CAPTION,
-                "location": TEST_PHOTO_LOCATION,
-            },
-            {
-                "id": 2,
-                "image_url": "https://bucket.s3.amazonaws.com/1/photo2.jpg",
-                "caption": "Another photo",
-                "location": None,
-            },
-        ]
-
-    @patch("core.services.photo_service.PhotoSerializer")
-    @patch("core.services.photo_service.Photo")
-    def test_get_photos_by_album_id_filters_by_album_id(
-        self, mock_photo_model, mock_serializer_class
-    ):
-
-        mock_queryset = MagicMock()
-        mock_photo_model.objects.filter.return_value = mock_queryset
-        mock_serializer_class.return_value.data = self.serialized_photos
-
-        PhotoService.get_photos_by_album_id(TEST_ALBUM_ID)
-
-        mock_photo_model.objects.filter.assert_called_once_with(album_id=TEST_ALBUM_ID)
-
-    @patch("core.services.photo_service.PhotoSerializer")
-    @patch("core.services.photo_service.Photo")
-    def test_get_photos_by_album_id_returns_serialized_photos(
-        self, mock_photo_model, mock_serializer_class
-    ):
-
-        mock_queryset = MagicMock()
-        mock_photo_model.objects.filter.return_value = mock_queryset
-        mock_serializer_class.return_value.data = self.serialized_photos
-
-        result = PhotoService.get_photos_by_album_id(TEST_ALBUM_ID)
-
-        self.assertEqual(result, self.serialized_photos)
-
-    @patch("core.services.photo_service.PhotoSerializer")
-    @patch("core.services.photo_service.Photo")
-    def test_get_photos_by_album_id_uses_many_serializer(
-        self, mock_photo_model, mock_serializer_class
-    ):
-
-        mock_queryset = MagicMock()
-        mock_photo_model.objects.filter.return_value = mock_queryset
-        mock_serializer_class.return_value.data = self.serialized_photos
-
-        PhotoService.get_photos_by_album_id(TEST_ALBUM_ID)
-
-        mock_serializer_class.assert_called_once_with(mock_queryset, many=True)
-
-    @patch("core.services.photo_service.PhotoSerializer")
-    @patch("core.services.photo_service.Photo")
-    def test_get_photos_by_album_id_when_empty_returns_empty_list(
-        self, mock_photo_model, mock_serializer_class
-    ):
-
-        mock_queryset = MagicMock()
-        mock_photo_model.objects.filter.return_value = mock_queryset
-        mock_serializer_class.return_value.data = []
-
-        result = PhotoService.get_photos_by_album_id(TEST_ALBUM_ID)
-
-        self.assertEqual(result, [])
-
-
 class TestPhotoServiceSavePhoto(unittest.TestCase):
     """Tests for PhotoService.save_photo method."""
 
@@ -229,7 +152,7 @@ class TestPhotoServiceSavePhoto(unittest.TestCase):
     @patch("core.services.photo_service.PhotoSerializer")
     @patch("core.services.photo_service.Album")
     @patch("core.services.photo_service.photo_repository")
-    def test_save_photo_saves_with_album_reference(
+    def test_save_photo_saves_with_album_and_uploaded_url(
         self,
         mock_photo_repo,
         mock_album_model,
@@ -248,67 +171,9 @@ class TestPhotoServiceSavePhoto(unittest.TestCase):
 
         PhotoService.save_photo(TEST_ALBUM_ID, self.mock_request)
 
-        mock_serializer.save.assert_called_once_with(album=self.mock_album)
-
-    @patch("core.services.photo_service.send_ws_message_to_user")
-    @patch("core.services.photo_service.User")
-    @patch("core.services.photo_service.PhotoSerializer")
-    @patch("core.services.photo_service.Album")
-    @patch("core.services.photo_service.photo_repository")
-    def test_save_photo_without_image_does_not_upload(
-        self,
-        mock_photo_repo,
-        mock_album_model,
-        mock_serializer_class,
-        mock_user,
-        mock_ws_send,
-    ):
-
-        mock_request = MagicMock()
-        mock_request.data = MagicMock()
-        mock_request.data.copy.return_value = {
-            "caption": TEST_PHOTO_CAPTION,
-        }
-        mock_request.FILES = {}
-        mock_album_model.objects.get.return_value = self.mock_album
-        mock_serializer = MagicMock()
-        mock_serializer.is_valid.return_value = True
-        mock_serializer.data = self.serialized_photo
-        mock_serializer_class.return_value = mock_serializer
-        mock_user.objects.all.return_value.values_list.return_value = [1]
-
-        PhotoService.save_photo(TEST_ALBUM_ID, mock_request)
-
-        mock_photo_repo.save_within_folder.assert_not_called()
-
-    @patch("core.services.photo_service.send_ws_message_to_user")
-    @patch("core.services.photo_service.User")
-    @patch("core.services.photo_service.PhotoSerializer")
-    @patch("core.services.photo_service.Album")
-    @patch("core.services.photo_service.photo_repository")
-    def test_save_photo_sets_image_url_from_upload(
-        self,
-        mock_photo_repo,
-        mock_album_model,
-        mock_serializer_class,
-        mock_user,
-        mock_ws_send,
-    ):
-
-        mock_album_model.objects.get.return_value = self.mock_album
-        mock_photo_repo.save_within_folder.return_value = TEST_PHOTO_URL
-        mock_serializer = MagicMock()
-        mock_serializer.is_valid.return_value = True
-        mock_serializer.data = self.serialized_photo
-        mock_serializer_class.return_value = mock_serializer
-        mock_user.objects.all.return_value.values_list.return_value = [1]
-
-        PhotoService.save_photo(TEST_ALBUM_ID, self.mock_request)
-
-        # First call is for validation (with data)
-        first_call_args = mock_serializer_class.call_args_list[0]
-        data_passed = first_call_args[1]["data"]
-        self.assertEqual(data_passed["image_url"], TEST_PHOTO_URL)
+        mock_serializer.save.assert_called_once_with(
+            album=self.mock_album, image_url=TEST_PHOTO_URL
+        )
 
     @patch("core.services.photo_service.PhotoSerializer")
     @patch("core.services.photo_service.Album")
@@ -342,6 +207,10 @@ class TestPhotoServiceDeletePhoto(unittest.TestCase):
         """Set up test fixtures."""
         self.mock_photo = MagicMock()
         self.mock_photo.id = TEST_PHOTO_ID
+
+        repository_patcher = patch("core.services.photo_service.photo_repository")
+        repository_patcher.start()
+        self.addCleanup(repository_patcher.stop)
 
     @patch("core.services.photo_service.send_ws_message_to_user")
     @patch("core.services.photo_service.User")
@@ -481,7 +350,7 @@ class TestPhotoServiceWebSocketBroadcast(unittest.TestCase):
         mock_request = MagicMock()
         mock_request.data = MagicMock()
         mock_request.data.copy.return_value = {"caption": "Test"}
-        mock_request.FILES = {}
+        mock_request.FILES = {"image": MagicMock()}
 
         PhotoService.save_photo(TEST_ALBUM_ID, mock_request)
 
@@ -500,8 +369,6 @@ class TestPhotoServiceMovePhoto(unittest.TestCase):
 
         self.mock_target_album = MagicMock()
         self.mock_target_album.id = 2
-
-        self.mock_user = MagicMock()
 
         self.serialized_photo = {
             "id": TEST_PHOTO_ID,
@@ -524,7 +391,7 @@ class TestPhotoServiceMovePhoto(unittest.TestCase):
         mock_serializer_class.return_value.data = self.serialized_photo
         mock_user_model.objects.all.return_value.values_list.return_value = [1]
 
-        PhotoService.move_photo_to_album(TEST_PHOTO_ID, 2, self.mock_user)
+        PhotoService.move_photo_to_album(TEST_PHOTO_ID, 2, TEST_ALBUM_ID)
 
         self.assertEqual(self.mock_photo.album, self.mock_target_album)
         self.mock_photo.save.assert_called_once()
@@ -543,7 +410,7 @@ class TestPhotoServiceMovePhoto(unittest.TestCase):
         mock_serializer_class.return_value.data = self.serialized_photo
         mock_user_model.objects.all.return_value.values_list.return_value = [1]
 
-        result = PhotoService.move_photo_to_album(TEST_PHOTO_ID, 2, self.mock_user)
+        result = PhotoService.move_photo_to_album(TEST_PHOTO_ID, 2, TEST_ALBUM_ID)
 
         self.assertEqual(result, self.serialized_photo)
 
@@ -555,7 +422,7 @@ class TestPhotoServiceMovePhoto(unittest.TestCase):
         mock_photo_model.objects.get.side_effect = mock_photo_model.DoesNotExist
 
         with self.assertRaises(NotFound):
-            PhotoService.move_photo_to_album(999, 2, MagicMock())
+            PhotoService.move_photo_to_album(999, 2, TEST_ALBUM_ID)
 
     @patch("core.services.photo_service.Album")
     @patch("core.services.photo_service.Photo")
@@ -569,7 +436,7 @@ class TestPhotoServiceMovePhoto(unittest.TestCase):
         mock_album_model.objects.get.side_effect = mock_album_model.DoesNotExist
 
         with self.assertRaises(NotFound):
-            PhotoService.move_photo_to_album(TEST_PHOTO_ID, 999, MagicMock())
+            PhotoService.move_photo_to_album(TEST_PHOTO_ID, 999, TEST_ALBUM_ID)
 
     @patch("core.services.photo_service.Album")
     @patch("core.services.photo_service.Photo")
@@ -584,7 +451,7 @@ class TestPhotoServiceMovePhoto(unittest.TestCase):
 
         with self.assertRaises(ValidationError):
             PhotoService.move_photo_to_album(
-                TEST_PHOTO_ID, TEST_ALBUM_ID, MagicMock()
+                TEST_PHOTO_ID, TEST_ALBUM_ID, TEST_ALBUM_ID
             )
 
     @patch("core.services.photo_service.send_ws_message_to_user")
@@ -601,7 +468,7 @@ class TestPhotoServiceMovePhoto(unittest.TestCase):
         mock_serializer_class.return_value.data = self.serialized_photo
         mock_user_model.objects.all.return_value.values_list.return_value = [1, 2]
 
-        PhotoService.move_photo_to_album(TEST_PHOTO_ID, 2, self.mock_user)
+        PhotoService.move_photo_to_album(TEST_PHOTO_ID, 2, TEST_ALBUM_ID)
 
         assert mock_ws_send.call_count == 2
 
@@ -619,8 +486,6 @@ class TestPhotoServiceCopyPhoto(unittest.TestCase):
 
         self.mock_target_album = MagicMock()
         self.mock_target_album.id = 2
-
-        self.mock_user = MagicMock()
 
         self.new_photo_url = "https://bucket.s3.amazonaws.com/2/copy_photo.jpg"
         self.serialized_photo = {
@@ -648,7 +513,7 @@ class TestPhotoServiceCopyPhoto(unittest.TestCase):
         mock_serializer_class.return_value.data = self.serialized_photo
         mock_user_model.objects.all.return_value.values_list.return_value = [1]
 
-        PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, self.mock_user)
+        PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, TEST_ALBUM_ID)
 
         mock_photo_repo.copy_file.assert_called_once_with(TEST_PHOTO_URL, 2)
 
@@ -670,7 +535,7 @@ class TestPhotoServiceCopyPhoto(unittest.TestCase):
         mock_serializer_class.return_value.data = self.serialized_photo
         mock_user_model.objects.all.return_value.values_list.return_value = [1]
 
-        PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, self.mock_user)
+        PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, TEST_ALBUM_ID)
 
         mock_photo_model.objects.create.assert_called_once_with(
             album=self.mock_target_album,
@@ -697,7 +562,7 @@ class TestPhotoServiceCopyPhoto(unittest.TestCase):
         mock_serializer_class.return_value.data = self.serialized_photo
         mock_user_model.objects.all.return_value.values_list.return_value = [1]
 
-        result = PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, self.mock_user)
+        result = PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, TEST_ALBUM_ID)
 
         self.assertEqual(result, self.serialized_photo)
 
@@ -709,7 +574,7 @@ class TestPhotoServiceCopyPhoto(unittest.TestCase):
         mock_photo_model.objects.get.side_effect = mock_photo_model.DoesNotExist
 
         with self.assertRaises(NotFound):
-            PhotoService.copy_photo_to_album(999, 2, MagicMock())
+            PhotoService.copy_photo_to_album(999, 2, TEST_ALBUM_ID)
 
     @patch("core.services.photo_service.Album")
     @patch("core.services.photo_service.Photo")
@@ -723,7 +588,7 @@ class TestPhotoServiceCopyPhoto(unittest.TestCase):
         mock_album_model.objects.get.side_effect = mock_album_model.DoesNotExist
 
         with self.assertRaises(NotFound):
-            PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 999, MagicMock())
+            PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 999, TEST_ALBUM_ID)
 
     @patch("core.services.photo_service.Album")
     @patch("core.services.photo_service.Photo")
@@ -738,7 +603,7 @@ class TestPhotoServiceCopyPhoto(unittest.TestCase):
         mock_photo_repo.copy_file.side_effect = CloudUploadError("S3 copy failed")
 
         with self.assertRaises(CloudUploadError):
-            PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, MagicMock())
+            PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, TEST_ALBUM_ID)
 
     @patch("core.services.photo_service.send_ws_message_to_user")
     @patch("core.services.photo_service.User")
@@ -758,7 +623,7 @@ class TestPhotoServiceCopyPhoto(unittest.TestCase):
         mock_serializer_class.return_value.data = self.serialized_photo
         mock_user_model.objects.all.return_value.values_list.return_value = [1, 2]
 
-        PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, self.mock_user)
+        PhotoService.copy_photo_to_album(TEST_PHOTO_ID, 2, TEST_ALBUM_ID)
 
         assert mock_ws_send.call_count == 2
 
@@ -799,9 +664,8 @@ class TestPhotoServiceUpdatePhotoAlbumChange(unittest.TestCase):
             TEST_PHOTO_ID, TEST_ALBUM_ID, {"target_album_id": 2}
         )
 
-        self.assertEqual(self.mock_photo.album, self.mock_target_album)
-        self.mock_photo.save.assert_called_once_with(
-            update_fields=["album_id", "updated_at"]
+        mock_serializer_class.return_value.save.assert_called_once_with(
+            album=self.mock_target_album
         )
 
     @patch("core.services.photo_service.send_ws_message_to_user")

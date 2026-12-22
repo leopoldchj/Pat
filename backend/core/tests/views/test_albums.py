@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 from rest_framework import status
 from rest_framework.test import APIRequestFactory, force_authenticate
-from core.views.albums import AlbumView
+from core.views.albums import AlbumView, AlbumDetailView
 
 TEST_USER_ID = 1
 TEST_ALBUM_ID = 123
@@ -15,6 +15,7 @@ class TestAlbumView(unittest.TestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
         self.view = AlbumView()
+        self.detail_view = AlbumDetailView()
         self.mock_user = MagicMock()
         self.mock_user.id = TEST_USER_ID
 
@@ -95,10 +96,10 @@ class TestAlbumView(unittest.TestCase):
         request = self.factory.put(f"/albums/{TEST_ALBUM_ID}/", TEST_ALBUM_DATA)
         request.data = TEST_ALBUM_DATA  # CORRECTION
         force_authenticate(request, user=self.mock_user)
-        self.view.request = request
-        self.view.format_kwarg = None
+        self.detail_view.request = request
+        self.detail_view.format_kwarg = None
 
-        self.view.put(request, album_id=TEST_ALBUM_ID)
+        self.detail_view.put(request, album_id=TEST_ALBUM_ID)
 
         mock_service.modifyAlbum.assert_called_once_with(
             TEST_ALBUM_ID, request.data, request.FILES
@@ -109,10 +110,10 @@ class TestAlbumView(unittest.TestCase):
         request = self.factory.put(f"/albums/{TEST_ALBUM_ID}/", TEST_ALBUM_DATA)
         request.data = TEST_ALBUM_DATA  # CORRECTION
         force_authenticate(request, user=self.mock_user)
-        self.view.request = request
-        self.view.format_kwarg = None
+        self.detail_view.request = request
+        self.detail_view.format_kwarg = None
 
-        response = self.view.put(request, album_id=TEST_ALBUM_ID)
+        response = self.detail_view.put(request, album_id=TEST_ALBUM_ID)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 

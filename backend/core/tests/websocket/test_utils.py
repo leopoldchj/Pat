@@ -208,5 +208,5 @@ class TestWebSocketMessageType:
 
     def test_enum_values_match_names(self):
         """Test that enum values match their names (convention)."""
-        for member in WebSocketMessageType:
+        for member in WebSocketMessageType.__members__.values():
             assert member.value == member.name

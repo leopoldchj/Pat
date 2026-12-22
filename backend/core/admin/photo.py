@@ -12,7 +12,7 @@ class PhotoAdmin(admin.ModelAdmin):
         "updated_at",
         "location",
     )
-    search_fields = ("title", "album", "created_at", "updated_at", "location")
+    search_fields = ("caption", "location", "album__title")
     list_filter = ("created_at", "updated_at")
     ordering = ("-created_at",)
 

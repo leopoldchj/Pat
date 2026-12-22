@@ -228,9 +228,7 @@ def patch_photo_repository(mock_photo_repository):
 def mock_redis():
     """Create a mock Redis client for presence tests."""
     redis_client = MagicMock()
-    redis_client.sismember.return_value = True
-    redis_client.sadd.return_value = 1
-    redis_client.srem.return_value = 1
+    redis_client.zcount.return_value = 1
     return redis_client
 
 

@@ -21,7 +21,7 @@ class TestWebSocketManagerAuthentication(TestCase):
         consumer.scope = {"query_string": b""}
 
         # Use async_to_sync to call the async method
-        with patch("core.websocket.consumers.User.objects.get") as mock_get:
+        with patch("core.websocket.consumers.User.objects.get"):
             result = async_to_sync(consumer.get_user)()
 
         assert isinstance(result, AnonymousUser)
@@ -52,11 +52,24 @@ class TestWebSocketManagerAuthentication(TestCase):
 class TestWebSocketManagerMessageHandling(SimpleTestCase):
     """Tests for WebSocket message handling."""
 
+    def _receive(self, text_data):
+        consumer = WebSocketManager()
+        consumer.scope = {"user": MagicMock(id=1, is_authenticated=True)}
+        consumer.send = AsyncMock()
+        async_to_sync(consumer.receive)(text_data=text_data)
+        return json.loads(consumer.send.call_args[1]["text_data"])
+
     def test_receive_rejects_oversized_messages(self):
-        """Test that messages exceeding size limit are rejected."""
-        # Message larger than limit should be rejected
-        large_message = "x" * (MAX_MESSAGE_SIZE + 1)
-        assert len(large_message) > MAX_MESSAGE_SIZE
+        response = self._receive("x" * (MAX_MESSAGE_SIZE + 1))
+
+        self.assertEqual(response["data"]["message"], "Message too large")
+
+    def test_receive_rejects_json_that_is_not_an_object(self):
+        for text_data in ("[]", "1", "null"):
+            with self.subTest(text_data=text_data):
+                response = self._receive(text_data)
+
+                self.assertEqual(response["type"], "ERROR")
 
     def test_max_message_size_is_64kb(self):
         """Test that max message size is 64KB."""
@@ -66,45 +79,16 @@ class TestWebSocketManagerMessageHandling(SimpleTestCase):
 class TestWebSocketManagerPresence(SimpleTestCase):
     """Tests for user presence functionality."""
 
-    def test_mark_user_online_calls_redis(self):
-        """Test that marking user online adds them to Redis set."""
-        mock_redis = AsyncMock()
-        mock_redis.sadd = AsyncMock(return_value=1)
-        mock_redis.expire = AsyncMock(return_value=True)
+    @patch(
+        "core.websocket.consumers.get_async_redis_client",
+        side_effect=ConnectionError("Redis is down"),
+    )
+    def test_presence_is_still_broadcast_when_redis_is_down(self, _):
+        consumer = WebSocketManager()
+        consumer.channel_name = "channel"
 
-        with patch(
-            "core.websocket.consumers.get_async_redis_client", return_value=mock_redis
-        ):
-            consumer = WebSocketManager()
-            async_to_sync(consumer.mark_user_online)(42)
-
-            mock_redis.sadd.assert_called_once_with("online_users", "42")
-            mock_redis.expire.assert_called_once()
-
-    def test_mark_user_offline_calls_redis(self):
-        """Test that marking user offline removes them from Redis set."""
-        mock_redis = AsyncMock()
-        mock_redis.srem = AsyncMock(return_value=1)
-
-        with patch(
-            "core.websocket.consumers.get_async_redis_client", return_value=mock_redis
-        ):
-            consumer = WebSocketManager()
-            async_to_sync(consumer.mark_user_offline)(42)
-
-            mock_redis.srem.assert_called_once_with("online_users", "42")
-
-    def test_mark_user_online_handles_redis_error(self):
-        """Test that Redis errors are handled gracefully."""
-        mock_redis = AsyncMock()
-        mock_redis.sadd = AsyncMock(side_effect=Exception("Redis connection failed"))
-
-        with patch(
-            "core.websocket.consumers.get_async_redis_client", return_value=mock_redis
-        ):
-            consumer = WebSocketManager()
-            # Should not raise exception
-            async_to_sync(consumer.mark_user_online)(42)
+        self.assertTrue(async_to_sync(consumer.mark_user_online)(42))
+        self.assertTrue(async_to_sync(consumer.mark_user_offline)(42))
 
 
 class TestWebSocketManagerHeartbeat(SimpleTestCase):

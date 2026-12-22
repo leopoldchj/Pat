@@ -1,27 +1,48 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   frontend:
+    image: ghcr.io/leopoldchj/pat-frontend:${IMAGE_TAG:-local}
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        - REACT_APP_RELEASE_TAG=${RELEASE_TAG}
+        - REACT_APP_RELEASE_TAG=${RELEASE_TAG:-}
     expose:
       - "3000"
     networks:
       - app-network
     restart: unless-stopped
-    depends_on:
-      - backend
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
 
+  # Only holds live WebSocket state: never evict it, never write it to disk.
+  # No published port: Redis has no password, only the backend may reach it.
   redis:
-    image: redis:7
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
-    ports:
-      - "6379:6379"
+    image: redis:7-alpine
+    command: redis-server --maxmemory 64mb --maxmemory-policy noeviction --save "" --appendonly no
+    tmpfs:
+      - /data
     networks:
       - app-network
+    restart: unless-stopped
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
 
   backend:
+    image: ghcr.io/leopoldchj/pat-backend:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -49,26 +70,35 @@ services:
     networks:
       - app-network
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
+    # TCP probe: an HTTP one would need localhost in ALLOWED_HOSTS
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     volumes:
       - static_data:/app/static
 
-      
   nginx:
-    image: nginx:latest
+    image: nginx:stable-alpine
     ports:
       - "5002:80"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - static_data:/app/static:ro
     depends_on:
-      - frontend
-      - backend
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
     networks:
       - app-network
     restart: unless-stopped
-  
+    logging: *default-logging
 
 networks:
   app-network:

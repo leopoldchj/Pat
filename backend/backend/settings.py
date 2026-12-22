@@ -72,6 +72,8 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
+    # Views are private unless they say otherwise
+    "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "EXCEPTION_HANDLER": "core.exceptions.handler.custom_exception_handler",
 }
 
@@ -139,13 +141,15 @@ def _test_mysql_connection():
 
 
 # Determine which database to use
-_mysql_available = _test_mysql_connection()
+# The SQLite fallback is a development convenience only: in production, a
+# database blip at startup would silently serve an empty database until restart
+_use_sqlite = USE_LOCAL_DB or (DEBUG and not _test_mysql_connection())
 
 # Track if we've already shown the warning (avoid duplicate messages)
 _warning_shown = os.environ.get("_DB_WARNING_SHOWN", "")
 
-if USE_LOCAL_DB or not _mysql_available:
-    if not USE_LOCAL_DB and not _mysql_available and not _warning_shown:
+if _use_sqlite:
+    if not USE_LOCAL_DB and not _warning_shown:
         os.environ["_DB_WARNING_SHOWN"] = "1"
         sys.stderr.write(
             "\n" + "=" * 60 + "\n"
@@ -179,8 +183,9 @@ else:
                 "charset": "utf8mb4",
                 "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
             },
-            "CONN_MAX_AGE": 60,  # Keep connections alive for 60 seconds
-            "CONN_HEALTH_CHECKS": True,  # Enable connection health checks
+            # Under ASGI each request runs in its own thread: a persistent
+            # connection would never be reused, only left open
+            "CONN_MAX_AGE": 0,
         }
     }
     DATABASE_MODE = "mysql"
@@ -195,11 +200,13 @@ CHANNEL_LAYERS = {
     },
 }
 
+# Only holds optimized images. Kept out of Redis, where they would compete for
+# memory with the WebSocket groups; nginx caches the media responses anyway.
 CACHES = {
     "default": {
-        "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": f"redis://{os.getenv('REDIS_HOST', 'localhost')}:6379/1",
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         "TIMEOUT": 60 * 60 * 24 * 7,
+        "OPTIONS": {"MAX_ENTRIES": 50},  # at most 50 x MEDIA_CACHE_MAX_BYTES
     }
 }
 
@@ -207,7 +214,7 @@ CACHES = {
 MEDIA_ALLOWED_WIDTHS = [240, 480, 960, 1920]  # bounds cache cardinality
 MEDIA_MAX_DIMENSION = 1920  # auto-downscale threshold for full-size requests
 MEDIA_RECOMPRESS_BYTES = 500 * 1024  # recompress originals bigger than this
-MEDIA_CACHE_MAX_BYTES = 5 * 1024 * 1024  # never cache blobs bigger than this
+MEDIA_CACHE_MAX_BYTES = 1024 * 1024  # never cache blobs bigger than this
 MEDIA_WEBP_QUALITY = 80
 
 

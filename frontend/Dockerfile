@@ -1,15 +1,13 @@
-FROM node:20 AS builder
+FROM node:22-slim AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --no-audit --no-fund
 COPY . .
 ARG REACT_APP_RELEASE_TAG
 ENV REACT_APP_RELEASE_TAG=$REACT_APP_RELEASE_TAG
 RUN npm run build
 
-FROM node:20-slim
-WORKDIR /app
-RUN npm install -g serve
-COPY --from=builder /app/build ./build
+FROM nginx:stable-alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/build /usr/share/nginx/html
 EXPOSE 3000
-CMD ["serve", "-s", "build", "-l", "tcp://0.0.0.0:3000"]

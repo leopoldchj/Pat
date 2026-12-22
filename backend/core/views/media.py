@@ -9,6 +9,10 @@ from core import media_signing
 
 ONE_YEAR = 31536000
 
+# Other stored types (HTML, SVG...) could run scripts on the application's
+# origin if the browser displayed them
+INLINE_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+
 
 class BaseMediaView(APIView):
     # Public endpoint: <img> tags cannot send the JWT Authorization header.
@@ -16,6 +20,11 @@ class BaseMediaView(APIView):
     # which matches the opacity of the previous public S3 uuid URLs.
     authentication_classes = []
     permission_classes = []
+
+    def perform_content_negotiation(self, request, force=False):
+        # Images are not produced by a DRF renderer: without this, a request
+        # with "Accept: image/*" would be refused with a 406
+        return super().perform_content_negotiation(request, force=True)
 
     def _serve(self, request, file_url, signature):
         if not media_signing.verify(file_url, signature):
@@ -32,9 +41,13 @@ class BaseMediaView(APIView):
 
         data, content_type = MediaService.get_image(file_url, width)
 
+        is_displayable = content_type in INLINE_CONTENT_TYPES
+        if not is_displayable:
+            content_type = "application/octet-stream"
+
         response = HttpResponse(data, content_type=content_type)
         response["Cache-Control"] = f"public, max-age={ONE_YEAR}, immutable"
-        if request.query_params.get("download"):
+        if request.query_params.get("download") or not is_displayable:
             response["Content-Disposition"] = "attachment"
         return response
 

@@ -27,6 +27,10 @@ class MessageView(APIView):
         )
         return Response(message_data, status=status.HTTP_201_CREATED)
 
+
+class MessageDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def delete(self, request, pk):
         MessageService.delete(pk, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)

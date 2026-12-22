@@ -1,7 +1,12 @@
 from django.test import TestCase, RequestFactory
 from rest_framework import status
 from core.exceptions.handler import custom_exception_handler
-from core.exceptions import ResourceNotFound, InsufficientRights, CloudUploadError
+from core.exceptions import (
+    CloudUploadError,
+    InsufficientRights,
+    InvalidImage,
+    ResourceNotFound,
+)
 from django.core.exceptions import ObjectDoesNotExist
 
 
@@ -23,6 +28,13 @@ class TestExceptionHandler(TestCase):
         self.assertIsNotNone(response)
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(response.data["code"], "NOT_FOUND")
+
+    def test_invalid_image(self):
+        exc = InvalidImage("Not an image")
+
+        response = custom_exception_handler(exc, {"request": self.request})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_insufficient_rights(self):
         exc = InsufficientRights("Forbidden")
