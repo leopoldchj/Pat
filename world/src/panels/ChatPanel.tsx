@@ -1,10 +1,19 @@
 import { useRef } from "react"
-import { useDeleteMessage, useForgetOlderMessages, useMessages, useSendMessage, withoutRepeats } from "../queries/messages"
+import { Virtuoso, type Components, type VirtuosoHandle } from "react-virtuoso"
+import { useDeleteMessage, useForgetOlderMessages, useMessages, useSendMessage, toConversation } from "../queries/messages"
 import { useProfile } from "../queries/people"
+import type Message from "../types/messages"
 import { PixelWindow } from "./PixelWindow"
 
 const formatDate = (date: string) =>
     new Date(date).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+
+/** The list counts from here, so that adding older messages above keeps the others in place. */
+const FIRST_INDEX = 1_000_000
+
+const listParts: Components<Message, { isLoadingOlder: boolean }> = {
+    Header: ({ context }) => <p className="older">{context?.isLoadingOlder && "Loading…"}</p>,
+}
 
 export function ChatPanel({ onClose }: { onClose: () => void }) {
     const { data: profile } = useProfile()
@@ -13,7 +22,9 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
     const deleteMessage = useDeleteMessage()
     const forgetOlderMessages = useForgetOlderMessages()
     const inputRef = useRef<HTMLTextAreaElement>(null)
-    const messages = data ? withoutRepeats(data) : []
+    const listRef = useRef<VirtuosoHandle>(null)
+    const { messages, olderCount } = data ? toConversation(data) : { messages: [], olderCount: 0 }
+    const isMine = (message: Message) => message.user === profile?.id || message.email === profile?.email
 
     const send = () => {
         const text = inputRef.current?.value.trim()
@@ -22,6 +33,8 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
             // Emptied on success only, so that a failure does not lose the text
             onSuccess: () => {
                 if (inputRef.current) inputRef.current.value = ""
+                // Back to the bottom, where the list then follows the new message
+                listRef.current?.scrollToIndex({ index: "LAST", align: "end" })
             },
         })
     }
@@ -33,32 +46,41 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
 
     return (
         <PixelWindow title="The mailbox" onClose={close}>
-            {/* Newest first in the DOM, displayed bottom-up: opens on the latest message */}
-            <ol className="messages">
-                {messages.map((message) => {
-                    const isMine = message.user === profile?.id || message.email === profile?.email
-                    return (
-                        <li key={message.id} className={isMine ? "message mine" : "message"}>
-                            <p>{message.message}</p>
-                            <footer>
-                                {!isMine && <strong>{message.name}</strong>}
-                                <time dateTime={message.created_at}>{formatDate(message.created_at)}</time>
-                                {isMine && <button onClick={() => deleteMessage.mutate(message.id)}>Delete</button>}
-                            </footer>
-                        </li>
-                    )
-                })}
-                {hasNextPage && (
-                    <li className="older">
-                        <button className="pixel-button" disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
-                            {isFetchingNextPage ? "Loading…" : "Older messages"}
-                        </button>
-                    </li>
-                )}
-                {isPending && <li className="notice">The postman is on his way…</li>}
-                {isError && <li className="notice">The messages could not be loaded.</li>}
-                {data && messages.length === 0 && <li className="notice">No letters yet. Write the first one!</li>}
-            </ol>
+            {messages.length > 0 ? (
+                // Only the messages around the visible ones are in the page
+                <Virtuoso
+                    ref={listRef}
+                    className="messages"
+                    data={messages}
+                    context={{ isLoadingOlder: isFetchingNextPage }}
+                    components={listParts}
+                    computeItemKey={(_, message) => message.id}
+                    firstItemIndex={FIRST_INDEX - olderCount}
+                    initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+                    alignToBottom
+                    increaseViewportBy={400}
+                    startReached={() => hasNextPage && !isFetchingNextPage && fetchNextPage()}
+                    followOutput="smooth"
+                    itemContent={(_, message) => (
+                        <div className="message-row">
+                            <article className={isMine(message) ? "message mine" : "message"}>
+                                <p>{message.message}</p>
+                                <footer>
+                                    {!isMine(message) && <strong>{message.name}</strong>}
+                                    <time dateTime={message.created_at}>{formatDate(message.created_at)}</time>
+                                    {isMine(message) && <button onClick={() => deleteMessage.mutate(message.id)}>Delete</button>}
+                                </footer>
+                            </article>
+                        </div>
+                    )}
+                />
+            ) : (
+                <div className="messages">
+                    {isPending && <p className="notice">The postman is on his way…</p>}
+                    {isError && <p className="notice">The messages could not be loaded.</p>}
+                    {data && <p className="notice">No letters yet. Write the first one!</p>}
+                </div>
+            )}
             {(sendMessage.isError || deleteMessage.isError) && (
                 <p role="alert" className="error">
                     {sendMessage.isError ? "The message was not sent. Try again." : "The message could not be deleted."}

@@ -11,8 +11,14 @@ const MESSAGES_KEY = ["messages", "paginated"]
 export type MessagePages = InfiniteData<PaginatedResponse<Message>, number>
 
 /** A message received since the first page was loaded shifts the next ones: the same message can come twice. */
-export function withoutRepeats({ pages }: MessagePages): Message[] {
+function withoutRepeats({ pages }: MessagePages): Message[] {
     return [...new Map(pages.flatMap(({ results }) => results).map((message) => [message.id, message])).values()]
+}
+
+/** Oldest first, with the number of messages that came from the older pages. */
+export function toConversation(loaded: MessagePages): { messages: Message[]; olderCount: number } {
+    const messages = withoutRepeats(loaded).reverse()
+    return { messages, olderCount: messages.length - loaded.pages[0].results.length }
 }
 
 export const latestPageOnly = ({ pages, pageParams }: MessagePages): MessagePages => ({

@@ -217,13 +217,15 @@ ul {
 }
 
 .messages {
-    display: flex;
     flex: 1;
-    flex-direction: column-reverse;
-    gap: 12px;
     min-height: 0;
+}
+
+.message-row {
+    display: flex;
+    flex-direction: column;
+    /* Padding and not a margin: the list measures the height of each row */
     padding: 6px;
-    overflow-y: auto;
 }
 
 .message {
@@ -263,7 +265,11 @@ ul {
 }
 
 .older {
-    align-self: center;
+    /* Always the same height: the messages do not jump when the text appears */
+    height: 32px;
+    line-height: 32px;
+    color: var(--muted);
+    text-align: center;
 }
 
 .notice {
