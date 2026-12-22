@@ -16,9 +16,15 @@ See the [Environment Variables](#environment-variables) section below for detail
 
 ### 2. Run with Docker Compose
 ```bash
-docker-compose up --build -d
+docker compose up --build -d
 ```
-The application will be accessible at `http://localhost:3000` (frontend) and `http://localhost:8000` (backend).
+The application will be accessible at `http://localhost:5002`.
+
+### 3. Production deployment
+Publishing a release runs the `Deploy to Production` workflow: GitHub builds the images and pushes them to GHCR, then the server only pulls and restarts them (Docker Compose v2 required).
+
+- **Rollback**: run the workflow manually with `image_tag` set to an already deployed release tag. Nothing is rebuilt.
+- **Migrations** are not applied automatically: run `docker compose exec backend python manage.py migrate` after a release that contains some.
 
 ---
 

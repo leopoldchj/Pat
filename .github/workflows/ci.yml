@@ -1,51 +1,56 @@
 name: CI
 
+# Branches are tested through their pull request: also running on every push
+# would test each commit twice.
 on:
   push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   execute_backend_tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DJANGO_SETTINGS_MODULE: "backend.settings_test"
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
+      # No cache: a cold `uv sync` takes about 2 seconds
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "latest"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Setup Python
-        run: uv python install 3.12
+          version: "0.14.0"
+          enable-cache: false
 
       - name: Install dependencies
-        run: uv sync --all-extras --dev
+        run: uv sync --locked --python 3.12
 
-      - name: Run database migrations
-        env:
-          DJANGO_SETTINGS_MODULE: "backend.settings_test"
-          SECRET_KEY: "test-secret-key-for-ci"
-        run: uv run python manage.py migrate --run-syncdb
+      - name: Check for missing migrations
+        run: uv run --no-sync python manage.py makemigrations --check --dry-run
 
       - name: Run backend tests with coverage
-        env:
-          DJANGO_SETTINGS_MODULE: "backend.settings_test"
-          SECRET_KEY: "test-secret-key-for-ci"
-          PYTHONPATH: "backend"
-        run: uv run pytest --cov=backend/core --cov-report=xml --cov-report=term-missing --cov-fail-under=80 --junitxml=test-results.xml
+        run: uv run --no-sync pytest --cov=backend/core --cov-report=xml --cov-report=term-missing --cov-fail-under=80 --junitxml=test-results.xml
 
       - name: Generate PDF Test Report
-        run: uv run python backend/scripts/generate_pdf_report.py test-results.xml test-report.pdf
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync python backend/scripts/generate_pdf_report.py test-results.xml test-report.pdf
 
       - name: Upload coverage and test report
-        uses: actions/upload-artifact@v4
-        if: always()
+        uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: backend-reports
           path: |
@@ -53,22 +58,28 @@ jobs:
             test-report.pdf
           retention-days: 7
 
-
   build_and_lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v7
         with:
-          node-version: '22.4.1'
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm run install-all
+        run: npm ci --no-audit --no-fund
 
+      # Run from frontend/: through the root script, npm swallows --max-warnings
       - name: Lint (no warnings allowed)
         run: npm run lint -- --max-warnings=0
 
