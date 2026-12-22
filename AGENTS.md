@@ -1,7 +1,7 @@
 # Project Conventions (steering)
 
 Single source of truth for every AI agent (Claude Code, Kiro, Codex) and human contributor.
-The site is the pixel art map in `world/` (Vite, React, Phaser; see `world/README.md`). The previous React site, `frontend/`, is kept under `/old`.
+The site is the pixel art map in `world/` (Vite, React, Phaser). The previous React site, `frontend/`, is kept under `/old`.
 React frontend + Django backend for a private photo/message sharing app, deployed with Docker Compose behind nginx.
 
 ## Commands
@@ -12,6 +12,7 @@ uv run pytest          # backend tests (coverage gate: 80%, enforced in CI)
 npm run lint           # frontend lint (CI runs with --max-warnings=0)
 npm run build          # frontend production build
 cd world && npm test && npm run build   # map: tests, types and production build
+world/scripts/backend.sh   # map: local backend with demo accounts, then `npm run dev` in world/
 uv run python manage.py runserver   # backend only
 ```
 
