@@ -1,7 +1,12 @@
 from rest_framework.views import exception_handler
 from rest_framework.response import Response
 from rest_framework import status
-from core.exceptions import ResourceNotFound, CloudUploadError, InsufficientRights
+from core.exceptions import (
+    CloudUploadError,
+    InsufficientRights,
+    InvalidImage,
+    ResourceNotFound,
+)
 from django.core.exceptions import ObjectDoesNotExist
 
 
@@ -20,6 +25,15 @@ def custom_exception_handler(exc, context):
     if isinstance(exc, InsufficientRights):
         return Response(
             {"detail": str(exc), "code": "FORBIDDEN"}, status=status.HTTP_403_FORBIDDEN
+        )
+
+    if isinstance(exc, InvalidImage):
+        return Response(
+            {
+                "detail": "Le fichier n'est pas une image valide.",
+                "code": "INVALID_IMAGE",
+            },
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     if isinstance(exc, CloudUploadError):

@@ -4,8 +4,11 @@ from core.interface.aws import AwsPhotoSaver
 
 
 class TestAwsPhotoSaver(SimpleTestCase):
+    @patch(
+        "core.interface.aws.normalize_to_web_format", side_effect=lambda file: file
+    )
     @patch("core.interface.aws.boto3")
-    def test_save_within_folder(self, mock_boto3):
+    def test_save_within_folder(self, mock_boto3, _):
         mock_client = MagicMock()
         mock_boto3.client.return_value = mock_client
 

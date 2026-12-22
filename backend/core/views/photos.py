@@ -46,7 +46,7 @@ class PhotoMoveView(APIView):
         photo_data = PhotoService.move_photo_to_album(
             photo_id=photo_id,
             target_album_id=target_album_id,
-            user=request.user,
+            source_album_id=album_id,
         )
         return Response({"photo": photo_data}, status=status.HTTP_200_OK)
 
@@ -62,6 +62,6 @@ class PhotoCopyView(APIView):
         photo_data = PhotoService.copy_photo_to_album(
             photo_id=photo_id,
             target_album_id=target_album_id,
-            user=request.user,
+            source_album_id=album_id,
         )
         return Response({"photo": photo_data}, status=status.HTTP_201_CREATED)

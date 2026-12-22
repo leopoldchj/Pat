@@ -7,6 +7,7 @@ class BucketPointSerializer(serializers.ModelSerializer):
         model = BucketPoint
         fields = ["id", "title", "description", "completed", "created_at"]
         read_only_fields = ["created_at"]
+        extra_kwargs = {"description": {"allow_blank": True}}
 
     def create(self, validated_data):
         request = self.context.get("request")

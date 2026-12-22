@@ -3,11 +3,15 @@ import json
 import asyncio
 import logging
 from channels.db import database_sync_to_async
-from jwt import decode as jwt_decode, ExpiredSignatureError, InvalidTokenError
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import AccessToken
 from django.contrib.auth.models import AnonymousUser, User
 from django.conf import settings
 from urllib.parse import parse_qs
 from core.websocket.messages import WebSocketMessageType
+from core.websocket.presence import register_connection, unregister_connection
 import os
 from dotenv import load_dotenv, find_dotenv
 from redis.asyncio import Redis
@@ -81,7 +85,7 @@ class WebSocketManager(AsyncWebsocketConsumer):
             await self.channel_layer.group_add("broadcast", self.channel_name)
 
             # Mark user online in Redis
-            await self.mark_user_online(user.id)
+            is_first_connection = await self.mark_user_online(user.id)
 
             # Accept the connection
             await self.accept()
@@ -100,7 +104,8 @@ class WebSocketManager(AsyncWebsocketConsumer):
             self.heartbeat_task = asyncio.create_task(self.heartbeat_loop())
 
             # Broadcast presence to other users
-            await self.broadcast_presence(user, connected=True)
+            if is_first_connection:
+                await self.broadcast_presence(user, connected=True)
 
         except Exception as e:
             logger.error(f"Error during connection: {e}", exc_info=True)
@@ -133,7 +138,7 @@ class WebSocketManager(AsyncWebsocketConsumer):
         )
 
         # Mark user offline
-        await self.mark_user_offline(user.id)
+        is_last_connection = await self.mark_user_offline(user.id)
 
         # Remove from groups
         if self.user_group_name:
@@ -150,7 +155,8 @@ class WebSocketManager(AsyncWebsocketConsumer):
             logger.error(f"Error removing from broadcast group: {e}")
 
         # Broadcast disconnect to other users
-        await self.broadcast_presence(user, connected=False)
+        if is_last_connection:
+            await self.broadcast_presence(user, connected=False)
 
     async def heartbeat_loop(self):
         """Send periodic pings to detect dead connections."""
@@ -160,6 +166,9 @@ class WebSocketManager(AsyncWebsocketConsumer):
 
                 if self.is_closing:
                     break
+
+                # Keep the presence entry alive for as long as the connection
+                await self.mark_user_online(self.scope["user"].id)
 
                 try:
                     # Send ping message
@@ -203,25 +212,11 @@ class WebSocketManager(AsyncWebsocketConsumer):
                 logger.debug("Empty access token")
                 return AnonymousUser()
 
-            # Decode and validate JWT
-            decoded_data = jwt_decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+            # Same rules as the REST API: only access tokens of active users
+            return JWTAuthentication().get_user(AccessToken(token))
 
-            user_id = decoded_data.get("user_id")
-            if not user_id:
-                logger.warning("JWT missing user_id claim")
-                return AnonymousUser()
-
-            user = User.objects.get(id=user_id)
-            return user
-
-        except ExpiredSignatureError:
-            logger.info("JWT token expired")
-            return AnonymousUser()
-        except InvalidTokenError as e:
-            logger.warning(f"Invalid JWT token: {e}")
-            return AnonymousUser()
-        except User.DoesNotExist:
-            logger.warning(f"User from JWT does not exist")
+        except (TokenError, AuthenticationFailed) as e:
+            logger.info(f"WebSocket token rejected: {e}")
             return AnonymousUser()
         except Exception as e:
             logger.error(f"Unexpected error during authentication: {e}", exc_info=True)
@@ -255,6 +250,16 @@ class WebSocketManager(AsyncWebsocketConsumer):
 
         try:
             data = json.loads(text_data)
+            if not isinstance(data, dict):
+                await self.send(
+                    text_data=json.dumps(
+                        {
+                            "type": "ERROR",
+                            "data": {"message": "Message must be a JSON object"},
+                        }
+                    )
+                )
+                return
             message_type = data.get("type")
 
             # Handle PONG response for heartbeat
@@ -318,22 +323,22 @@ class WebSocketManager(AsyncWebsocketConsumer):
         except Exception as e:
             logger.error(f"Error broadcasting presence: {e}")
 
-    async def mark_user_online(self, user_id: int):
-        """Mark user as online in Redis."""
+    async def mark_user_online(self, user_id: int) -> bool:
+        """Record this connection. Return True if it brings the user online."""
         try:
             redis_client = await get_async_redis_client()
-            await redis_client.sadd("online_users", str(user_id))
-            # Set expiry on the user's presence (auto-cleanup if server crashes)
-            await redis_client.expire("online_users", 3600)  # 1 hour TTL
-            logger.debug(f"User {user_id} marked online")
+            return await register_connection(redis_client, user_id, self.channel_name)
         except Exception as e:
             logger.error(f"Redis error (mark_user_online): {e}")
+            return True
 
-    async def mark_user_offline(self, user_id: int):
-        """Mark user as offline in Redis."""
+    async def mark_user_offline(self, user_id: int) -> bool:
+        """Forget this connection. Return True if it takes the user offline."""
         try:
             redis_client = await get_async_redis_client()
-            await redis_client.srem("online_users", str(user_id))
-            logger.debug(f"User {user_id} marked offline")
+            return await unregister_connection(
+                redis_client, user_id, self.channel_name
+            )
         except Exception as e:
             logger.error(f"Redis error (mark_user_offline): {e}")
+            return True

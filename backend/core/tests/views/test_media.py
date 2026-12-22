@@ -142,6 +142,31 @@ class TestMediaPhotoView(TestCase):
         self.assertEqual(first.content, second.content)
         mock_fetch.assert_called_once()
 
+    @patch("core.services.media_service.photo_repository.fetch")
+    def test_html_file_is_never_displayed_inline(self, mock_fetch):
+        mock_fetch.return_value = (b"<script>alert(1)</script>", "text/html")
+
+        response = self._get()
+
+        self.assertEqual(response["Content-Type"], "application/octet-stream")
+        self.assertEqual(response["Content-Disposition"], "attachment")
+
+    def test_non_ascii_signature_returns_403(self):
+        request = self.factory.get("/media/photos/1/x/")
+
+        response = self.view(request, photo_id=self.photo.id, sig="é")
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    @patch("core.services.media_service.photo_repository.fetch")
+    def test_image_only_accept_header_is_supported(self, mock_fetch):
+        mock_fetch.return_value = (make_image_bytes(200, 150), "image/jpeg")
+        request = self.factory.get("/media/photos/1/x/", HTTP_ACCEPT="image/*")
+
+        response = self.view(request, photo_id=self.photo.id, sig=self.sig)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
 
 class TestMediaAlbumCoverView(TestCase):
     def setUp(self):

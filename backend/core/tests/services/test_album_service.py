@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import MagicMock, patch
-from rest_framework.exceptions import ValidationError, NotFound
+from rest_framework.exceptions import ValidationError
 
 from core.services.album_service import AlbumService
 from core.websocket.messages import WebSocketMessageType
@@ -11,32 +11,6 @@ TEST_ALBUM_DESCRIPTION = "Photos from summer 2025"
 TEST_COVER_IMAGE_URL = "https://bucket.s3.amazonaws.com/cover.jpg"
 TEST_NEW_COVER_IMAGE_URL = "https://bucket.s3.amazonaws.com/new_cover.jpg"
 TEST_FILE_NAME = "cover.jpg"
-
-
-class TestAlbumServiceGetAll(unittest.TestCase):
-    """Tests for AlbumService.getAll method."""
-
-    @patch("core.services.album_service.Album")
-    def test_getAll_returns_all_albums_queryset(self, mock_album_model):
-
-        expected_queryset = MagicMock()
-        mock_album_model.objects.all.return_value = expected_queryset
-
-        result = AlbumService.getAll()
-
-        self.assertEqual(result, expected_queryset)
-        mock_album_model.objects.all.assert_called_once()
-
-    @patch("core.services.album_service.Album")
-    def test_getAll_when_empty_returns_empty_queryset(self, mock_album_model):
-
-        empty_queryset = MagicMock()
-        empty_queryset.__iter__ = MagicMock(return_value=iter([]))
-        mock_album_model.objects.all.return_value = empty_queryset
-
-        result = AlbumService.getAll()
-
-        self.assertEqual(result, empty_queryset)
 
 
 class TestAlbumServiceCreateAlbum(unittest.TestCase):
@@ -86,7 +60,7 @@ class TestAlbumServiceCreateAlbum(unittest.TestCase):
 
     @patch("core.services.album_service.AlbumSerializer")
     @patch("core.services.album_service.photo_repository")
-    def test_createAlbum_with_image_includes_cover_url_in_data(
+    def test_createAlbum_with_image_saves_cover_url(
         self, mock_photo_repo, mock_serializer_class
     ):
 
@@ -98,9 +72,7 @@ class TestAlbumServiceCreateAlbum(unittest.TestCase):
 
         AlbumService.createAlbum(self.raw_data, self.file_dict)
 
-        call_args = mock_serializer_class.call_args
-        data_passed = call_args[1]["data"]
-        self.assertEqual(data_passed["cover_image"], TEST_COVER_IMAGE_URL)
+        mock_serializer.save.assert_called_once_with(cover_image=TEST_COVER_IMAGE_URL)
 
     @patch("core.services.album_service.AlbumSerializer")
     @patch("core.services.album_service.photo_repository")
@@ -389,91 +361,6 @@ class TestAlbumServiceModifyAlbumBroadcast(unittest.TestCase):
         _, message_type, message_data = self.mock_ws_send.call_args[0]
         self.assertEqual(message_type, WebSocketMessageType.ALBUM_UPDATED)
         self.assertEqual(message_data, {"data": self.serialized_data})
-
-
-class TestAlbumServiceReplaceCoverImage(unittest.TestCase):
-    """Tests for AlbumService._replace_cover_image method."""
-
-    def setUp(self):
-        """Set up test fixtures."""
-        self.data = {"title": "Test"}
-        self.mock_file = MagicMock()
-        self.mock_file.name = TEST_FILE_NAME
-        self.file_dict = {"image": self.mock_file}
-
-    @patch("core.services.album_service.photo_repository")
-    def test_replace_cover_image_when_album_has_cover_deletes_old(
-        self, mock_photo_repo
-    ):
-
-        mock_album = MagicMock()
-        mock_album.cover_image = TEST_COVER_IMAGE_URL
-        mock_photo_repo.save.return_value = TEST_NEW_COVER_IMAGE_URL
-
-        AlbumService._replace_cover_image(self.data, mock_album, self.file_dict)
-
-        mock_photo_repo.delete.assert_called_once_with(TEST_COVER_IMAGE_URL)
-
-    @patch("core.services.album_service.photo_repository")
-    def test_replace_cover_image_when_album_has_cover_uploads_new(
-        self, mock_photo_repo
-    ):
-
-        mock_album = MagicMock()
-        mock_album.cover_image = TEST_COVER_IMAGE_URL
-        mock_photo_repo.save.return_value = TEST_NEW_COVER_IMAGE_URL
-
-        AlbumService._replace_cover_image(self.data, mock_album, self.file_dict)
-
-        mock_photo_repo.save.assert_called_once_with(self.mock_file)
-
-    @patch("core.services.album_service.photo_repository")
-    def test_replace_cover_image_returns_data_with_new_cover_url(self, mock_photo_repo):
-
-        mock_album = MagicMock()
-        mock_album.cover_image = TEST_COVER_IMAGE_URL
-        mock_photo_repo.save.return_value = TEST_NEW_COVER_IMAGE_URL
-
-        result = AlbumService._replace_cover_image(
-            self.data, mock_album, self.file_dict
-        )
-
-        self.assertEqual(result["cover_image"], TEST_NEW_COVER_IMAGE_URL)
-
-    @patch("core.services.album_service.photo_repository")
-    def test_replace_cover_image_when_no_existing_cover_does_not_delete(
-        self, mock_photo_repo
-    ):
-
-        mock_album = MagicMock()
-        mock_album.cover_image = None
-        mock_photo_repo.save.return_value = TEST_NEW_COVER_IMAGE_URL
-
-        result = AlbumService._replace_cover_image(
-            self.data, mock_album, self.file_dict
-        )
-
-        mock_photo_repo.delete.assert_not_called()
-        # The new cover must still be uploaded and set
-        mock_photo_repo.save.assert_called_once_with(self.mock_file)
-        self.assertEqual(result["cover_image"], TEST_NEW_COVER_IMAGE_URL)
-
-    @patch("core.services.album_service.photo_repository")
-    def test_replace_cover_image_when_empty_cover_does_not_delete(
-        self, mock_photo_repo
-    ):
-
-        mock_album = MagicMock()
-        mock_album.cover_image = ""
-        mock_photo_repo.save.return_value = TEST_NEW_COVER_IMAGE_URL
-
-        result = AlbumService._replace_cover_image(
-            self.data, mock_album, self.file_dict
-        )
-
-        mock_photo_repo.delete.assert_not_called()
-        mock_photo_repo.save.assert_called_once_with(self.mock_file)
-        self.assertEqual(result["cover_image"], TEST_NEW_COVER_IMAGE_URL)
 
 
 if __name__ == "__main__":

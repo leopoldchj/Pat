@@ -1,23 +1,15 @@
 from core.models import Album, Photo
-from core.serializers import PhotoSerializer
+from core.serializers import OptionalTargetAlbumSerializer, PhotoSerializer
 from core.dependencies import photo_repository
+from core.services.stored_files import stored_file_rollback
 from core.websocket.utils import send_ws_message_to_user
 from core.websocket.messages import WebSocketMessageType
 from django.contrib.auth.models import User
+from django.db.models import Count
 from rest_framework.exceptions import NotFound, ValidationError
 import logging
 
 logger = logging.getLogger(__name__)
-
-
-def _sanitize_for_log(value):
-    """
-    Return a log-safe string representation of `value` by removing
-    newline characters that could be used for log injection.
-    """
-    text = str(value)
-    # Replace CRLF, CR, and LF with a space to keep the log on a single line.
-    return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
 
 
 class PhotoService:
@@ -28,34 +20,48 @@ class PhotoService:
         return text.replace("\r", "").replace("\n", "")
 
     @staticmethod
+    def _get_album(album_id) -> Album:
+        try:
+            return Album.objects.get(pk=album_id)
+        except Album.DoesNotExist:
+            raise NotFound(f"Album with id {album_id} not found")
+
+    @staticmethod
+    def _get_photo_in_album(photo_id, album_id) -> Photo:
+        try:
+            return Photo.objects.get(pk=photo_id, album_id=album_id)
+        except Photo.DoesNotExist:
+            raise NotFound(f"Photo with id {photo_id} not found in album {album_id}")
+
+    @staticmethod
     def get_photos_by_album_id(album_id):
-        photos = Photo.objects.filter(album_id=album_id)
-        photos = PhotoSerializer(photos, many=True).data
-        return photos
+        try:
+            album = Album.objects.annotate(photo_count=Count("photos")).get(pk=album_id)
+        except Album.DoesNotExist:
+            raise NotFound(f"Album with id {album_id} not found")
+
+        # Going through the album shares its instance between all the photos,
+        # so serializing them does not query the album again for each one
+        return PhotoSerializer(album.photos.order_by("id"), many=True).data
 
     @classmethod
     def save_photo(cls, album_id, request):
         """Save a photo and broadcast the upload event."""
-        data = request.data.copy()
-        file = request.FILES
+        album = cls._get_album(album_id)
 
-        try:
-            album = Album.objects.get(pk=album_id)
-        except Album.DoesNotExist:
-            raise NotFound(f"Album with id {album_id} not found")
+        image = request.FILES.get("image")
+        if not image:
+            raise ValidationError({"image": ["Aucune image fournie."]})
 
-        if "image" in file and file["image"]:
-            link = photo_repository.save_within_folder(
-                file["image"], folder_album_id=album_id
-            )
-            data["image_url"] = link
-        data["album"] = album_id
-
+        # Validate before uploading, so a rejected request stores nothing
         serializer = PhotoSerializer(
-            data=data, context={"request": request, "album": album}
+            data=request.data, context={"request": request, "album": album}
         )
         serializer.is_valid(raise_exception=True)
-        photo = serializer.save(album=album)
+
+        image_url = photo_repository.save_within_folder(image, folder_album_id=album_id)
+        with stored_file_rollback(photo_repository, image_url):
+            photo = serializer.save(album=album, image_url=image_url)
         photo_data = PhotoSerializer(photo).data
 
         safe_album_id = cls._sanitize_for_log(album_id)
@@ -73,10 +79,7 @@ class PhotoService:
     @classmethod
     def delete_photo(cls, photo_id: int, album_id: int) -> None:
         """Delete a photo and broadcast the deletion event."""
-        try:
-            photo = Photo.objects.get(pk=photo_id, album_id=album_id)
-        except Photo.DoesNotExist:
-            raise NotFound(f"Photo with id {photo_id} not found in album {album_id}")
+        photo = cls._get_photo_in_album(photo_id, album_id)
 
         deleted_id = photo.id
         photo.delete()
@@ -97,29 +100,21 @@ class PhotoService:
         Supports an optional ``target_album_id`` key in *data* to move the
         photo to another album (pure DB operation, no S3 call).
         """
-        try:
-            photo = Photo.objects.get(pk=photo_id, album_id=album_id)
-        except Photo.DoesNotExist:
-            raise NotFound(f"Photo with id {photo_id} not found in album {album_id}")
+        photo = cls._get_photo_in_album(photo_id, album_id)
 
-        # Handle album change (move) separately from serializer fields
-        target_album_id = data.pop("target_album_id", None)
-        if target_album_id is not None:
-            target_album_id = int(target_album_id)
-            if target_album_id != album_id:
-                try:
-                    target_album = Album.objects.get(pk=target_album_id)
-                except Album.DoesNotExist:
-                    raise NotFound(f"Album with id {target_album_id} not found")
-                photo.album = target_album
-                photo.save(update_fields=["album_id", "updated_at"])
+        target_serializer = OptionalTargetAlbumSerializer(data=data)
+        target_serializer.is_valid(raise_exception=True)
+        target_album_id = target_serializer.validated_data.get("target_album_id")
+        is_moved = target_album_id is not None and target_album_id != album_id
 
-        # Update text metadata (caption, location) via serializer
-        if data:
-            serializer = PhotoSerializer(photo, data=data, partial=True)
-            if not serializer.is_valid():
-                raise ValidationError(serializer.errors)
-            photo = serializer.save()
+        metadata_serializer = PhotoSerializer(photo, data=data, partial=True)
+        metadata_serializer.is_valid(raise_exception=True)
+
+        # A single save: the move and the metadata succeed or fail together
+        if is_moved:
+            photo = metadata_serializer.save(album=cls._get_album(target_album_id))
+        else:
+            photo = metadata_serializer.save()
 
         photo_data = PhotoSerializer(photo).data
 
@@ -127,28 +122,24 @@ class PhotoService:
         safe_photo_id = cls._sanitize_for_log(photo.id)
         logger.info(f"Photo updated in album {safe_album_id}: {safe_photo_id}")
 
-        # Broadcast the update event
-        cls._broadcast_change(
-            WebSocketMessageType.PHOTO_UPDATED,
-            {"data": photo_data, "album_id": album_id},
-        )
+        if is_moved:
+            cls._broadcast_move(photo_data, album_id, target_album_id)
+        else:
+            cls._broadcast_change(
+                WebSocketMessageType.PHOTO_UPDATED,
+                {"data": photo_data, "album_id": album_id},
+            )
 
         return photo_data
 
     @classmethod
-    def move_photo_to_album(cls, photo_id: int, target_album_id: int, user) -> dict:
+    def move_photo_to_album(
+        cls, photo_id: int, target_album_id: int, source_album_id: int
+    ) -> dict:
         """Move a photo to another album by updating its FK."""
-        try:
-            photo = Photo.objects.get(pk=photo_id)
-        except Photo.DoesNotExist:
-            raise NotFound(f"Photo with id {photo_id} not found")
+        photo = cls._get_photo_in_album(photo_id, source_album_id)
+        target_album = cls._get_album(target_album_id)
 
-        try:
-            target_album = Album.objects.get(pk=target_album_id)
-        except Album.DoesNotExist:
-            raise NotFound(f"Album with id {target_album_id} not found")
-
-        source_album_id = photo.album_id
         if source_album_id == target_album_id:
             raise ValidationError("La photo est déjà dans cet album.")
 
@@ -161,43 +152,32 @@ class PhotoService:
         safe_target = cls._sanitize_for_log(target_album_id)
         logger.info(f"Photo {safe_photo_id} moved to album {safe_target}")
 
-        cls._broadcast_change(
-            WebSocketMessageType.PHOTO_MOVED,
-            {
-                "data": photo_data,
-                "source_album_id": source_album_id,
-                "target_album_id": target_album_id,
-            },
-        )
+        cls._broadcast_move(photo_data, source_album_id, target_album_id)
 
         return photo_data
 
     @classmethod
-    def copy_photo_to_album(cls, photo_id: int, target_album_id: int, user) -> dict:
+    def copy_photo_to_album(
+        cls, photo_id: int, target_album_id: int, source_album_id: int
+    ) -> dict:
         """Copy a photo to another album with S3 server-side copy."""
-        try:
-            photo = Photo.objects.get(pk=photo_id)
-        except Photo.DoesNotExist:
-            raise NotFound(f"Photo with id {photo_id} not found")
+        photo = cls._get_photo_in_album(photo_id, source_album_id)
+        target_album = cls._get_album(target_album_id)
 
-        try:
-            target_album = Album.objects.get(pk=target_album_id)
-        except Album.DoesNotExist:
-            raise NotFound(f"Album with id {target_album_id} not found")
-
-        if photo.album_id == target_album_id:
+        if source_album_id == target_album_id:
             raise ValidationError("La photo est déjà dans cet album.")
 
         # S3 server-side copy to a new key
         new_url = photo_repository.copy_file(photo.image_url, target_album_id)
 
         # Create a new Photo entry pointing to the copied file
-        new_photo = Photo.objects.create(
-            album=target_album,
-            image_url=new_url,
-            caption=photo.caption,
-            location=photo.location,
-        )
+        with stored_file_rollback(photo_repository, new_url):
+            new_photo = Photo.objects.create(
+                album=target_album,
+                image_url=new_url,
+                caption=photo.caption,
+                location=photo.location,
+            )
 
         photo_data = PhotoSerializer(new_photo).data
 
@@ -211,6 +191,17 @@ class PhotoService:
         )
 
         return photo_data
+
+    @classmethod
+    def _broadcast_move(cls, photo_data: dict, source_album_id, target_album_id):
+        cls._broadcast_change(
+            WebSocketMessageType.PHOTO_MOVED,
+            {
+                "data": photo_data,
+                "source_album_id": source_album_id,
+                "target_album_id": target_album_id,
+            },
+        )
 
     @staticmethod
     def _broadcast_change(message_type: WebSocketMessageType, message_data: dict):

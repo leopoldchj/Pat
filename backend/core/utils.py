@@ -5,6 +5,9 @@ from dotenv import load_dotenv, find_dotenv
 
 load_dotenv(find_dotenv())
 
+# The email is sent during the request: an unresponsive server must not hang it
+SMTP_TIMEOUT_SECONDS = 10
+
 
 def send_email(
     subject: str,
@@ -23,7 +26,9 @@ def send_email(
     msg.add_alternative(html_body, subtype="html")
 
     try:
-        with smtplib.SMTP(smtp_server, smtp_port) as server:
+        with smtplib.SMTP(
+            smtp_server, smtp_port, timeout=SMTP_TIMEOUT_SECONDS
+        ) as server:
             server.starttls()
             server.login(sender_email, sender_password)
             server.send_message(msg)

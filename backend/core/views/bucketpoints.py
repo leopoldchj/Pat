@@ -19,6 +19,10 @@ class BucketPointView(APIView):
         )
         return Response(data, status=status.HTTP_201_CREATED)
 
+
+class BucketPointDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def put(self, request, pk):
         data = BucketPointService.update(pk=pk, data=request.data)
         return Response(data, status=status.HTTP_200_OK)

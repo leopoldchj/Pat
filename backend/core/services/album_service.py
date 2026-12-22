@@ -1,9 +1,14 @@
 from ..models import Album
 from ..serializers import AlbumSerializer
 from core.dependencies import photo_repository
+from core.services.stored_files import (
+    delete_stored_file_quietly,
+    stored_file_rollback,
+)
 from core.websocket.utils import send_ws_message_to_user
 from core.websocket.messages import WebSocketMessageType
 from django.contrib.auth.models import User
+from django.db.models import Count
 from rest_framework.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 
@@ -12,56 +17,55 @@ class AlbumService:
 
     @staticmethod
     def getAll():
-        albums = Album.objects.all()
-        return albums
+        return Album.objects.annotate(photo_count=Count("photos")).order_by("id")
 
-    @staticmethod
-    def createAlbum(raw_data, file):
-        data = raw_data.copy()
-        if "image" in file and file["image"]:
-            link = photo_repository.save(file["image"])
-            data["cover_image"] = link
-
-        serializer = AlbumSerializer(data=data)
+    @classmethod
+    def createAlbum(cls, raw_data, file):
+        serializer = AlbumSerializer(data=raw_data)
 
         if not serializer.is_valid():
             raise ValidationError(serializer.errors)
 
-        serializer.save()
+        cls._save_with_optional_cover(serializer, file.get("image"))
 
-        AlbumService._broadcast_change(
+        cls._broadcast_change(
             WebSocketMessageType.ALBUM_CREATED, {"data": serializer.data}
         )
         return serializer.data
 
-    @staticmethod
-    def _replace_cover_image(data, album, file):
-        if album.cover_image and album.cover_image != "":
-            photo_repository.delete(album.cover_image)
-        data["cover_image"] = photo_repository.save(file["image"])
-        return data
-
     @classmethod
     def modifyAlbum(cls, id, raw_data, file):
-        data = raw_data.copy()
         album = get_object_or_404(Album, pk=id)
+        previous_cover_url = album.cover_image
+        new_cover = file.get("image")
 
-        # The cover image is optional: a PUT without image only
-        # updates the other fields (title, description...)
-        if "image" in file and file["image"]:
-            data = cls._replace_cover_image(data, album, file)
-
-        serializer = AlbumSerializer(album, data=data, partial=True)
+        serializer = AlbumSerializer(album, data=raw_data, partial=True)
 
         if not serializer.is_valid():
             raise ValidationError(serializer.errors)
 
-        serializer.save()
+        cls._save_with_optional_cover(serializer, new_cover)
+
+        # Only once the album references the new cover: a failure before this
+        # point must leave the album with a working image
+        if new_cover:
+            delete_stored_file_quietly(photo_repository, previous_cover_url)
 
         cls._broadcast_change(
             WebSocketMessageType.ALBUM_UPDATED, {"data": serializer.data}
         )
         return serializer.data
+
+    @staticmethod
+    def _save_with_optional_cover(serializer, cover_file):
+        """Save a validated album; without a file its cover is left unchanged."""
+        if not cover_file:
+            serializer.save()
+            return
+
+        cover_url = photo_repository.save(cover_file)
+        with stored_file_rollback(photo_repository, cover_url):
+            serializer.save(cover_image=cover_url)
 
     @staticmethod
     def _broadcast_change(message_type: WebSocketMessageType, message_data: dict):

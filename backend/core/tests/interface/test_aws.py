@@ -9,9 +9,9 @@ TEST_AWS_REGION = "us-east-1"
 TEST_FILE_NAME = "photo.jpg"
 TEST_GENERATED_UUID = "1234-5678"
 TEST_ALBUM_FOLDER_ID = "album_1"
-TEST_S3_KEY = f"{TEST_GENERATED_UUID}_{TEST_FILE_NAME}"
-TEST_S3_KEY_FOLDER = f"{TEST_ALBUM_FOLDER_ID}/{TEST_GENERATED_UUID}_{TEST_FILE_NAME}"
-TEST_DEBUG_KEY = f"debug_{TEST_GENERATED_UUID}_{TEST_FILE_NAME}"
+TEST_S3_KEY = f"{TEST_GENERATED_UUID}.jpg"
+TEST_S3_KEY_FOLDER = f"{TEST_ALBUM_FOLDER_ID}/{TEST_GENERATED_UUID}.jpg"
+TEST_DEBUG_KEY = f"debug_{TEST_GENERATED_UUID}.jpg"
 TEST_EXPECTED_URL = (
     f"https://{TEST_AWS_BUCKET_NAME}.s3.{TEST_AWS_REGION}.amazonaws.com/{TEST_S3_KEY}"
 )
@@ -24,6 +24,12 @@ class TestAwsPhotoSaver(unittest.TestCase):
         self.mock_file = MagicMock()
         self.mock_file.name = TEST_FILE_NAME
         self.aws_saver = AwsPhotoSaver()
+
+        normalizer_patcher = patch(
+            "core.interface.aws.normalize_to_web_format", side_effect=lambda file: file
+        )
+        normalizer_patcher.start()
+        self.addCleanup(normalizer_patcher.stop)
 
     @patch("core.interface.aws.boto3")
     @patch("core.interface.aws.uuid4")
@@ -170,10 +176,6 @@ class TestAwsPhotoSaver(unittest.TestCase):
             self.aws_saver.delete(TEST_EXPECTED_URL)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestAwsPhotoSaverFetch(unittest.TestCase):
 
     def setUp(self):
@@ -233,3 +235,35 @@ class TestAwsPhotoSaverFetch(unittest.TestCase):
 
         with self.assertRaises(CloudUploadError):
             self.aws_saver.fetch(TEST_EXPECTED_URL)
+
+
+class TestAwsPhotoSaverUniqueName(unittest.TestCase):
+
+    def setUp(self):
+        self.aws_saver = AwsPhotoSaver()
+
+    @patch("core.interface.aws.uuid4", return_value=TEST_GENERATED_UUID)
+    def test_givenNameInvalidInUrl_whenGenerateUniqueName_thenShouldKeepOnlyExtension(
+        self, _
+    ):
+        result = self.aws_saver._generate_unique_name("Capture d'écran 2025.PNG")
+
+        self.assertEqual(result, f"{TEST_GENERATED_UUID}.png")
+
+    @patch("core.interface.aws.uuid4", return_value=TEST_GENERATED_UUID)
+    def test_givenUnsafeExtension_whenGenerateUniqueName_thenShouldDropIt(self, _):
+        result = self.aws_saver._generate_unique_name("photo.j p/g")
+
+        self.assertEqual(result, TEST_GENERATED_UUID)
+
+    @patch("core.interface.aws.boto3")
+    def test_givenCopyOfACopy_whenCopyFile_thenUrlLengthShouldNotGrow(self, _):
+        first_copy = self.aws_saver.copy_file(TEST_EXPECTED_URL_FOLDER, 2)
+
+        second_copy = self.aws_saver.copy_file(first_copy, 3)
+
+        self.assertEqual(len(second_copy), len(first_copy))
+
+
+if __name__ == "__main__":
+    unittest.main()

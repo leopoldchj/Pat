@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from channels.layers import get_channel_layer
+from core.websocket.presence import is_user_online
 from rest_framework.exceptions import NotFound
 from redis.exceptions import RedisError
 import redis
@@ -37,7 +38,7 @@ class UserService:
             raise NotFound("No other user found.")
 
         try:
-            is_online = get_redis_client().sismember("online_users", str(other_user.id))
+            is_online = is_user_online(get_redis_client(), other_user.id)
         except RedisError as e:
             print(f"Redis Error: {e}")
             is_online = False

@@ -18,13 +18,9 @@ class PhotoSerializer(serializers.ModelSerializer):
             "updated_at",
             "location",
         ]
-        read_only_fields = ["created_at", "updated_at"]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # Block image_url modification on update (PATCH) — pure DB edit only
-        if self.instance is not None:
-            self.fields["image_url"].read_only = True
+        # image_url is set by the service after the upload: accepting it from
+        # clients would let them read or delete any file of the bucket
+        read_only_fields = ["image_url", "created_at", "updated_at"]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -50,3 +46,7 @@ class PhotoSerializer(serializers.ModelSerializer):
 
 class TargetAlbumSerializer(serializers.Serializer):
     target_album_id = serializers.IntegerField()
+
+
+class OptionalTargetAlbumSerializer(serializers.Serializer):
+    target_album_id = serializers.IntegerField(required=False, allow_null=True)

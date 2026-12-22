@@ -1,5 +1,5 @@
 from django.test import SimpleTestCase
-from unittest.mock import patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from core.websocket.utils import send_ws_message_to_user, broadcast_ws_message
 from core.websocket.messages import WebSocketMessageType
 
@@ -29,6 +29,18 @@ class TestWebSocketUtils(SimpleTestCase):
                 "payload": {"type": "TEST_EVENT", "data": {"key": "value"}},
             },
         )
+
+    @patch("core.websocket.utils.get_channel_layer")
+    def test_send_ws_message_to_user_survives_redis_outage(
+        self, mock_get_channel_layer
+    ):
+        mock_get_channel_layer.return_value.group_send = AsyncMock(
+            side_effect=ConnectionError("Redis is down")
+        )
+
+        result = send_ws_message_to_user(1, "TEST", {})
+
+        self.assertIsNone(result)
 
     @patch("core.websocket.utils.get_channel_layer")
     def test_send_ws_message_to_user_no_channel_layer(self, mock_get_channel_layer):

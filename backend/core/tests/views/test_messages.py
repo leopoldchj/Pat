@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 from rest_framework import status
 from rest_framework.test import APIRequestFactory, force_authenticate
-from core.views.messages import MessageView
+from core.views.messages import MessageView, MessageDetailView
 
 TEST_USER_ID = 1
 TEST_MESSAGE_ID = 55
@@ -20,6 +20,7 @@ class TestMessageView(unittest.TestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
         self.view = MessageView()
+        self.detail_view = MessageDetailView()
         self.mock_user = MagicMock()
         self.mock_user.id = TEST_USER_ID
 
@@ -125,11 +126,11 @@ class TestMessageView(unittest.TestCase):
         request = self.factory.delete(f"/messages/{TEST_MESSAGE_ID}/")
         request.user = self.mock_user
         force_authenticate(request, user=self.mock_user)
-        self.view.request = request
-        self.view.format_kwarg = None
-        self.view.kwargs = {"pk": TEST_MESSAGE_ID}
+        self.detail_view.request = request
+        self.detail_view.format_kwarg = None
+        self.detail_view.kwargs = {"pk": TEST_MESSAGE_ID}
 
-        self.view.delete(request, pk=TEST_MESSAGE_ID)
+        self.detail_view.delete(request, pk=TEST_MESSAGE_ID)
 
         mock_service.delete.assert_called_once_with(TEST_MESSAGE_ID, self.mock_user)
 
@@ -138,11 +139,11 @@ class TestMessageView(unittest.TestCase):
         request = self.factory.delete(f"/messages/{TEST_MESSAGE_ID}/")
         request.user = self.mock_user
         force_authenticate(request, user=self.mock_user)
-        self.view.request = request
-        self.view.format_kwarg = None
-        self.view.kwargs = {"pk": TEST_MESSAGE_ID}
+        self.detail_view.request = request
+        self.detail_view.format_kwarg = None
+        self.detail_view.kwargs = {"pk": TEST_MESSAGE_ID}
 
-        response = self.view.delete(request, pk=TEST_MESSAGE_ID)
+        response = self.detail_view.delete(request, pk=TEST_MESSAGE_ID)
 
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 
