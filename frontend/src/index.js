@@ -1,3 +1,4 @@
+/* global process -- replaced at build time by react-scripts */
 /* eslint-disable no-unused-vars */
 import React from "react"
 import ReactDOM from "react-dom/client"
@@ -14,7 +15,7 @@ const root = ReactDOM.createRoot(document.getElementById("root"))
 root.render(
     <React.StrictMode>
         <QueryClientProvider client={queryClient}>
-            <BrowserRouter>
+            <BrowserRouter basename={process.env.PUBLIC_URL}>
                 <App />
             </BrowserRouter>
         </QueryClientProvider>
