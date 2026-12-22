@@ -704,6 +704,7 @@ progress::-moz-progress-bar {
     width: 100%;
     min-height: 0;
     object-fit: contain;
+    background: center / contain no-repeat;
 }
 
 .photo-text {

@@ -1,22 +1,27 @@
 import { useState, type FormEvent } from "react"
+import { preload } from "react-dom"
 import { downloadable, resized, useAlbums, useCopyPhoto, useDeletePhoto, useUpdatePhoto } from "../queries/albums"
 import type { Photo } from "../types/photo"
 
 interface PhotoViewerProps {
     albumId: number
     photo: Photo
+    /** Loaded in advance, so that the arrows answer at once. */
+    neighbours: Photo[]
     onPrevious?: () => void
     onNext?: () => void
     onGone: () => void
 }
 
-export function PhotoViewer({ albumId, photo, onPrevious, onNext, onGone }: PhotoViewerProps) {
+export function PhotoViewer({ albumId, photo, neighbours, onPrevious, onNext, onGone }: PhotoViewerProps) {
     const [mode, setMode] = useState<"view" | "edit" | "copy" | "delete">("view")
     const { data: albums } = useAlbums()
     const updatePhoto = useUpdatePhoto(albumId, photo.id)
     const copyPhoto = useCopyPhoto(albumId, photo.id)
     const deletePhoto = useDeletePhoto(albumId, photo.id)
     const otherAlbums = albums?.filter(({ id }) => id !== albumId) ?? []
+
+    for (const { image_url } of neighbours) preload(resized(image_url, 1920), { as: "image", fetchPriority: "low" })
 
     const save = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
@@ -34,7 +39,12 @@ export function PhotoViewer({ albumId, photo, onPrevious, onNext, onGone }: Phot
 
     return (
         <div className="viewer">
-            <img src={resized(photo.image_url, 1920)} alt={photo.caption || "Photo"} />
+            {/* The small picture, already loaded by the album, shows while the large one arrives */}
+            <img
+                src={resized(photo.image_url, 1920)}
+                alt={photo.caption || "Photo"}
+                style={{ backgroundImage: `url("${resized(photo.image_url, 480)}")` }}
+            />
 
             {mode === "view" && (
                 <>

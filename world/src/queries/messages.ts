@@ -8,7 +8,17 @@ import type { MessageCreated, MessageDeleted } from "../types/websocket-interfac
 import { WebSocketMessageType } from "../types/websockets"
 
 const MESSAGES_KEY = ["messages", "paginated"]
-type MessagePages = InfiniteData<PaginatedResponse<Message>, number>
+export type MessagePages = InfiniteData<PaginatedResponse<Message>, number>
+
+/** A message received since the first page was loaded shifts the next ones: the same message can come twice. */
+export function withoutRepeats({ pages }: MessagePages): Message[] {
+    return [...new Map(pages.flatMap(({ results }) => results).map((message) => [message.id, message])).values()]
+}
+
+export const latestPageOnly = ({ pages, pageParams }: MessagePages): MessagePages => ({
+    pages: pages.slice(0, 1),
+    pageParams: pageParams.slice(0, 1),
+})
 
 export function useMessages() {
     const { api } = useAuth()
@@ -21,6 +31,12 @@ export function useMessages() {
         },
         getNextPageParam: (lastPage, _pages, page) => (lastPage.next ? page + 1 : undefined),
     })
+}
+
+/** Drops the older pages, so that the mailbox always opens on a short list. */
+export function useForgetOlderMessages(): () => void {
+    const queryClient = useQueryClient()
+    return () => queryClient.setQueryData<MessagePages>(MESSAGES_KEY, (loaded) => loaded && latestPageOnly(loaded))
 }
 
 export function useSendMessage() {
@@ -47,7 +63,7 @@ export function useMessagesSync(): void {
         [queryClient]
     )
     const removeMessage = useCallback(
-        ({ message }: MessageDeleted) =>
+        ({ message }: MessageDeleted) => {
             queryClient.setQueryData<MessagePages>(MESSAGES_KEY, (loaded) =>
                 loaded && {
                     ...loaded,
@@ -56,7 +72,10 @@ export function useMessagesSync(): void {
                         results: page.results.filter(({ id }) => id !== Number(message.id)),
                     })),
                 }
-            ),
+            )
+            // The next pages have moved up by one: without this, a message would be skipped
+            queryClient.invalidateQueries({ queryKey: MESSAGES_KEY })
+        },
         [queryClient]
     )
     useRealtimeEvent(WebSocketMessageType.MessageCreated, addMessage)

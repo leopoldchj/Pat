@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { useDeleteMessage, useMessages, useSendMessage } from "../queries/messages"
+import { useDeleteMessage, useForgetOlderMessages, useMessages, useSendMessage, withoutRepeats } from "../queries/messages"
 import { useProfile } from "../queries/people"
 import { PixelWindow } from "./PixelWindow"
 
@@ -11,8 +11,9 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
     const { data, isPending, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useMessages()
     const sendMessage = useSendMessage()
     const deleteMessage = useDeleteMessage()
+    const forgetOlderMessages = useForgetOlderMessages()
     const inputRef = useRef<HTMLTextAreaElement>(null)
-    const messages = data?.pages.flatMap((page) => page.results) ?? []
+    const messages = data ? withoutRepeats(data) : []
 
     const send = () => {
         const text = inputRef.current?.value.trim()
@@ -25,8 +26,13 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         })
     }
 
+    const close = () => {
+        forgetOlderMessages()
+        onClose()
+    }
+
     return (
-        <PixelWindow title="The mailbox" onClose={onClose}>
+        <PixelWindow title="The mailbox" onClose={close}>
             {/* Newest first in the DOM, displayed bottom-up: opens on the latest message */}
             <ol className="messages">
                 {messages.map((message) => {

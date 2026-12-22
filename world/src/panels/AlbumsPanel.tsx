@@ -53,11 +53,17 @@ export function AlbumsPanel({ onClose }: { onClose: () => void }) {
     )
 }
 
+/** Waits for the window to be open: nothing can be scrolled before. */
+const bringIntoView = (element: HTMLElement | null) => {
+    if (element) requestAnimationFrame(() => element.scrollIntoView({ block: "center" }))
+}
+
 function AlbumWindow({ album, onClose, onBack }: { album: IAlbum; onClose: () => void; onBack: () => void }) {
     const { data: photos, isPending, isError } = usePhotos(album.id)
     const [isEditing, setIsEditing] = useState(false)
     const [picked, setPicked] = useState<PickedPicture[] | null>(null)
     const [photoId, setPhotoId] = useState<number | null>(null)
+    const [lastSeenId, setLastSeenId] = useState<number | null>(null)
     const index = photos?.findIndex(({ id }) => id === photoId) ?? -1
     const photo = photos?.[index]
 
@@ -82,12 +88,17 @@ function AlbumWindow({ album, onClose, onBack }: { album: IAlbum; onClose: () =>
     }
     if (photos && photo) {
         const goTo = (position: number) => (photos[position] ? () => setPhotoId(photos[position].id) : undefined)
+        const backToPhotos = () => {
+            setLastSeenId(photo.id)
+            setPhotoId(null)
+        }
         return (
-            <PixelWindow key="photo" title={album.title} onClose={onClose} onBack={() => setPhotoId(null)}>
+            <PixelWindow key="photo" title={album.title} onClose={onClose} onBack={backToPhotos}>
                 <PhotoViewer
                     key={photo.id}
                     albumId={album.id}
                     photo={photo}
+                    neighbours={[photos[index - 1], photos[index + 1]].filter(Boolean)}
                     onPrevious={goTo(index - 1)}
                     onNext={goTo(index + 1)}
                     onGone={() => setPhotoId(null)}
@@ -110,7 +121,7 @@ function AlbumWindow({ album, onClose, onBack }: { album: IAlbum; onClose: () =>
                 {photos?.length === 0 && <p className="notice">This album is empty. Add the first photo!</p>}
                 <ul className="polaroids">
                     {photos?.map((item) => (
-                        <li key={item.id}>
+                        <li key={item.id} ref={item.id === lastSeenId ? bringIntoView : undefined}>
                             <button onClick={() => setPhotoId(item.id)}>
                                 <img src={resized(item.image_url, 480)} alt={item.caption || "Photo"} loading="lazy" />
                                 {item.caption && <strong>{item.caption}</strong>}
