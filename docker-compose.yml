@@ -5,6 +5,24 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
+  world:
+    image: ghcr.io/leopoldchj/pat-world:${IMAGE_TAG:-local}
+    build:
+      context: ./world
+      dockerfile: Dockerfile
+    expose:
+      - "3000"
+    networks:
+      - app-network
+    restart: unless-stopped
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  # Previous site, served under /old
   frontend:
     image: ghcr.io/leopoldchj/pat-frontend:${IMAGE_TAG:-local}
     build:
@@ -91,6 +109,8 @@ services:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - static_data:/app/static:ro
     depends_on:
+      world:
+        condition: service_healthy
       frontend:
         condition: service_healthy
       backend:

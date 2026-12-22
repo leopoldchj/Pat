@@ -1,0 +1,33 @@
+{
+    "name": "pat-world",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "engines": {
+        "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+    },
+    "scripts": {
+        "dev": "vite",
+        "build": "tsc --noEmit && vite build",
+        "test": "vitest run"
+    },
+    "dependencies": {
+        "@fontsource/jersey-10": "^5.3.1",
+        "@fontsource/nunito": "^5.3.1",
+        "@tanstack/react-query": "^5.108.9",
+        "axios": "^1.22.0",
+        "phaser": "^4.3.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "react-virtuoso": "^4.18.27"
+    },
+    "devDependencies": {
+        "@types/node": "^26.6.12",
+        "@types/react": "^19.3.4",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.4.0",
+        "typescript": "^7.1.2",
+        "vite": "^8.4.5",
+        "vitest": "^5.1.2"
+    }
+}

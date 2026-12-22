@@ -1,0 +1,738 @@
+:root {
+    --ink: #4a2f2c;
+    --paper: #fffaf0;
+    --paper-shade: #eadbc2;
+    --accent: #e5574f;
+    --accent-shade: #b23c3a;
+    --sea: #4c99c7;
+    --muted: #7c6158;
+    font-family: "Nunito", sans-serif;
+    color: var(--ink);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--sea);
+    overscroll-behavior: none;
+}
+
+h1,
+h2,
+button,
+.place {
+    font-family: "Jersey 10", monospace;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+}
+
+h1,
+h2,
+p,
+ol,
+ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* Stepped corners drawn with shadows, like a 16-bit dialog box */
+.pixel-box {
+    border: 0;
+    color: var(--ink);
+    background: var(--paper);
+    box-shadow:
+        -4px 0 0 0 var(--ink),
+        4px 0 0 0 var(--ink),
+        0 -4px 0 0 var(--ink),
+        0 4px 0 0 var(--ink),
+        inset 0 -4px 0 0 var(--paper-shade);
+}
+
+.pixel-button {
+    min-height: 40px;
+    margin: 3px;
+    padding: 4px 12px 7px;
+    border: 0;
+    font-size: 1.35rem;
+    line-height: 1;
+    color: var(--ink);
+    background: var(--paper);
+    box-shadow:
+        -3px 0 0 0 var(--ink),
+        3px 0 0 0 var(--ink),
+        0 -3px 0 0 var(--ink),
+        0 3px 0 0 var(--ink),
+        inset 0 -4px 0 0 var(--paper-shade);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.pixel-button:hover {
+    background: #fff;
+}
+
+.pixel-button:active {
+    padding: 7px 12px 4px;
+    box-shadow:
+        -3px 0 0 0 var(--ink),
+        3px 0 0 0 var(--ink),
+        0 -3px 0 0 var(--ink),
+        0 3px 0 0 var(--ink),
+        inset 0 4px 0 0 var(--paper-shade);
+}
+
+.pixel-button.primary {
+    color: #fff;
+    background: var(--accent-shade);
+    box-shadow:
+        -3px 0 0 0 var(--ink),
+        3px 0 0 0 var(--ink),
+        0 -3px 0 0 var(--ink),
+        0 3px 0 0 var(--ink),
+        inset 0 -4px 0 0 #8a2b2f;
+}
+
+.pixel-button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+:focus-visible {
+    outline: 3px solid #ffe07a;
+    outline-offset: 4px;
+}
+
+.world {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    touch-action: none;
+    cursor: grab;
+}
+
+.world:active {
+    cursor: grabbing;
+}
+
+.world canvas {
+    display: block;
+    image-rendering: pixelated;
+}
+
+.hud {
+    position: fixed;
+    left: 0;
+    right: 0;
+    display: flex;
+    gap: 8px;
+    padding: 14px;
+    pointer-events: none;
+}
+
+.hud > * {
+    pointer-events: auto;
+}
+
+.hud.top {
+    top: env(safe-area-inset-top);
+    justify-content: space-between;
+    align-items: flex-start;
+}
+
+.shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+@media (max-width: 600px) {
+    .hud {
+        gap: 5px;
+        padding: 10px 6px;
+    }
+
+    .shortcuts {
+        gap: 5px;
+    }
+
+    .hud .pixel-button {
+        padding-inline: 6px;
+        margin: 3px 2px;
+        font-size: 1.1rem;
+    }
+}
+
+.place {
+    display: flex;
+    flex-direction: column;
+    margin: 4px;
+    padding: 6px 14px 10px;
+    font-size: 1.7rem;
+    line-height: 1;
+}
+
+.place span {
+    font-size: 1.25rem;
+    color: var(--muted);
+}
+
+.window {
+    width: min(620px, calc(100vw - 28px));
+    height: min(720px, calc(100dvh - 40px));
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+}
+
+.window::backdrop {
+    background: rgb(28 34 60 / 45%);
+}
+
+.window-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+    padding: 14px 16px 18px;
+}
+
+.window header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.window h2 {
+    flex: 1;
+    min-width: 0;
+    font-size: 2rem;
+    line-height: 1;
+    overflow-wrap: anywhere;
+}
+
+.messages {
+    flex: 1;
+    min-height: 0;
+}
+
+.message-row {
+    display: flex;
+    flex-direction: column;
+    /* Padding and not a margin: the list measures the height of each row */
+    padding: 6px;
+}
+
+.message {
+    align-self: flex-start;
+    max-width: 82%;
+    padding: 8px 12px 10px;
+    background: #dcebf5;
+    overflow-wrap: anywhere;
+}
+
+.message.mine {
+    align-self: flex-end;
+    background: #fbdcd6;
+}
+
+.message p {
+    white-space: pre-wrap;
+    line-height: 1.4;
+}
+
+.message footer {
+    display: flex;
+    gap: 8px;
+    margin-top: 2px;
+    font-size: 0.8rem;
+    color: #654d46;
+}
+
+.message footer button {
+    padding: 0;
+    border: 0;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    background: none;
+    cursor: pointer;
+}
+
+.older {
+    /* Always the same height: the messages do not jump when the text appears */
+    height: 32px;
+    line-height: 32px;
+    color: var(--muted);
+    text-align: center;
+}
+
+.notice {
+    margin: auto;
+    padding: 24px;
+    color: var(--muted);
+    text-align: center;
+}
+
+.error {
+    color: #a32c2c;
+    font-weight: 700;
+}
+
+.composer {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+}
+
+textarea,
+input {
+    width: 100%;
+    padding: 9px 12px;
+    border: 3px solid var(--ink);
+    border-radius: 0;
+    /* 16px at least, or iOS zooms in when the field gets the focus */
+    font: 400 1rem "Nunito", sans-serif;
+    color: var(--ink);
+    background: #fff;
+    resize: none;
+}
+
+::placeholder {
+    color: var(--muted);
+}
+
+.polaroids {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    align-content: start;
+    gap: 18px;
+    padding: 6px;
+    overflow-y: auto;
+}
+
+.polaroids button:not(.link) {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    padding: 8px 8px 12px;
+    border: 3px solid var(--ink);
+    font-family: inherit;
+    font-size: 1rem;
+    text-align: left;
+    text-decoration: none;
+    color: var(--ink);
+    background: #fff;
+    cursor: pointer;
+}
+
+.polaroids button:not(.link):hover {
+    background: #fff3dc;
+}
+
+.polaroids img,
+.no-cover {
+    width: 100%;
+    aspect-ratio: 1;
+    margin-bottom: 8px;
+    object-fit: cover;
+    background: linear-gradient(#a9d2e6 60%, #80c063 60%);
+}
+
+.polaroids strong {
+    overflow-wrap: anywhere;
+}
+
+.polaroids small {
+    color: var(--muted);
+}
+
+.login {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    padding: 20px;
+}
+
+.login-scenery {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+}
+
+.login-card {
+    position: relative;
+    width: min(360px, 100%);
+}
+
+.friends {
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 14px;
+    /* Their feet hang over the edge of the card */
+    margin-bottom: -12px;
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.friends img {
+    image-rendering: pixelated;
+    animation: hop 2.4s steps(4) infinite;
+}
+
+.friends img:nth-child(2) {
+    animation-delay: -0.8s;
+}
+
+.friends img:nth-child(3) {
+    animation-delay: -1.6s;
+}
+
+@keyframes hop {
+    0%,
+    70%,
+    100% {
+        transform: translateY(0);
+    }
+    85% {
+        transform: translateY(-8px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .friends img {
+        animation: none;
+    }
+}
+
+.login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 24px;
+}
+
+.login-form h1 {
+    font-size: 2.4rem;
+    line-height: 1;
+    text-align: center;
+}
+
+.hint {
+    text-align: center;
+    color: var(--muted);
+}
+
+.login-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-weight: 700;
+}
+
+.loading {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    font: 400 1.8rem "Jersey 10", monospace;
+    color: #fff;
+}
+
+.wish-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+}
+
+.wish-tools input {
+    flex: 1 1 150px;
+}
+
+.wishes {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    padding: 6px;
+    overflow-y: auto;
+}
+
+.wishes li:not(.notice) {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 12px;
+    background: #fdeecb;
+}
+
+.wishes li.done {
+    background: #dff0d2;
+}
+
+.wishes li.done strong {
+    text-decoration: line-through;
+}
+
+.wishes label {
+    display: flex;
+    flex: 1;
+    gap: 12px;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.wishes label > span {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.wishes small {
+    color: #654d46;
+}
+
+.wishes input[type="checkbox"] {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    appearance: none;
+    cursor: pointer;
+}
+
+.wishes input[type="checkbox"]:checked {
+    background: #5fa850;
+    box-shadow: inset 0 0 0 4px #fff;
+}
+
+.link {
+    padding: 4px;
+    border: 0;
+    font: 400 0.9rem "Nunito", sans-serif;
+    color: #654d46;
+    text-decoration: underline;
+    background: none;
+    cursor: pointer;
+}
+
+.wish-editor {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wish-editor > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.wish-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.wish-form input {
+    flex: 1 1 180px;
+    width: auto;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.picker,
+a.pixel-button {
+    display: inline-flex;
+    align-items: center;
+    font-family: "Jersey 10", monospace;
+    text-decoration: none;
+}
+
+.picker input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    opacity: 0;
+}
+
+.picker:focus-within {
+    outline: 3px solid #ffe07a;
+    outline-offset: 4px;
+}
+
+.pixel-button.primary:hover {
+    background: #c64744;
+}
+
+.drop-zone,
+.uploader,
+.viewer {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+}
+
+.window .polaroids {
+    flex: 1;
+    min-height: 0;
+}
+
+.sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 4px;
+    overflow-y: auto;
+}
+
+.sheet label:not(.picker) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-weight: 700;
+}
+
+.sheet > .pixel-button {
+    align-self: flex-start;
+}
+
+select {
+    width: 100%;
+    padding: 9px 12px;
+    border: 3px solid var(--ink);
+    border-radius: 0;
+    font: 400 1rem "Nunito", sans-serif;
+    color: var(--ink);
+    background: #fff;
+}
+
+.cover-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+}
+
+.cover-choice img,
+.cover-choice .no-cover {
+    width: 130px;
+    aspect-ratio: 1;
+    margin: 0;
+    border: 3px solid var(--ink);
+    object-fit: cover;
+}
+
+.uploader fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.uploader fieldset input {
+    flex: 1 1 200px;
+    width: auto;
+}
+
+.picked {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border: 3px solid var(--ink);
+    background: #fff;
+}
+
+.picked img {
+    margin: 0;
+}
+
+.picked input {
+    padding: 5px 8px;
+    border-width: 2px;
+}
+
+.progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+progress {
+    flex: 1;
+    height: 18px;
+    border: 3px solid var(--ink);
+    appearance: none;
+    background: #fff;
+}
+
+progress::-webkit-progress-bar {
+    background: #fff;
+}
+
+progress::-webkit-progress-value {
+    background: #5fa850;
+}
+
+progress::-moz-progress-bar {
+    background: #5fa850;
+}
+
+.viewer > img {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    object-fit: contain;
+    background: center / contain no-repeat;
+}
+
+.photo-text {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.photo-text p {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.photo-text small {
+    color: var(--muted);
+}
+
+.photo-text .pixel-button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}

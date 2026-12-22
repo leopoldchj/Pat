@@ -1,6 +1,7 @@
 # Project Conventions (steering)
 
 Single source of truth for every AI agent (Claude Code, Kiro, Codex) and human contributor.
+The site is the pixel art map in `world/` (Vite, React, Phaser). The previous React site, `frontend/`, is kept under `/old`.
 React frontend + Django backend for a private photo/message sharing app, deployed with Docker Compose behind nginx.
 
 ## Commands
@@ -10,6 +11,8 @@ npm run dev            # run backend (Django) + frontend (React) together, from 
 uv run pytest          # backend tests (coverage gate: 80%, enforced in CI)
 npm run lint           # frontend lint (CI runs with --max-warnings=0)
 npm run build          # frontend production build
+cd world && npm test && npm run build   # map: tests, types and production build
+world/scripts/backend.sh   # map: local backend with demo accounts, then `npm run dev` in world/
 uv run python manage.py runserver   # backend only
 ```
 
@@ -34,7 +37,7 @@ Rules that follow from this:
 - A view that contains an `if` about domain state is a smell — move it to the service.
 - New storage/back-ends (e.g. local disk instead of S3) are added by implementing the repository interface and wiring it in `dependencies.py`, never by branching inside services (Open/Closed).
 - Any state change that other users should see MUST broadcast a WebSocket event from the service (`_broadcast_change` pattern, message types in `core/websocket/messages.py`, mirrored in `frontend/src/types/websockets.ts`).
-- User-facing error messages are in French; code, comments and logs are in English.
+- User-facing error messages of the API and of `frontend/` are in French. In `world/`, the interface is in English and only what the characters and buildings say is in French; code, comments and logs are in English.
 
 ## Design principles (non-negotiable)
 
